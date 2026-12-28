@@ -1,0 +1,9 @@
+import { AugmentRecommendation } from "../types/game";
+
+export const GRADE_STYLE: Record<AugmentRecommendation["grade"], string> = {
+  "S+": "border-amber-400/50 bg-amber-500/20 text-amber-300",
+  S: "border-emerald-400/50 bg-emerald-500/20 text-emerald-300",
+  A: "border-sky-400/50 bg-sky-500/20 text-sky-300",
+  B: "border-zinc-600 bg-zinc-800 text-zinc-300",
+  C: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+};
