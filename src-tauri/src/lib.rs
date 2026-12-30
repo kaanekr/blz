@@ -41,6 +41,16 @@ fn configure_scanner(state: tauri::State<overlay::Overlay>, catalog: Vec<Augment
     state.configure(&catalog, auto);
 }
 
+/// Aktif şampiyonun Q/W/E/R yetenek adlarını yükler; şampiyon değişince eski yetenek ve kart bilgisini temizler.
+#[tauri::command]
+fn set_overlay_abilities(
+    state: tauri::State<overlay::Overlay>,
+    champion_key: String,
+    abilities: Vec<ocr_windows::AbilitySlotName>,
+) -> bool {
+    state.set_abilities_for_champion(&champion_key, abilities)
+}
+
 /// Sonuç `blz:scan` olayıyla gelir.
 #[tauri::command]
 fn scan_now(state: tauri::State<overlay::Overlay>) {
@@ -115,6 +125,7 @@ pub fn run() {
             get_static_catalog,
             export_item_set,
             configure_scanner,
+            set_overlay_abilities,
             scan_now,
             scout_lobby_players,
             request_llm_advice,
@@ -130,4 +141,50 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ocr_windows::{match_bound_slot, AbilitySlotName};
+    use crate::overlay::Overlay;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SetOverlayAbilitiesPayload {
+        champion_key: String,
+        abilities: Vec<AbilitySlotName>,
+    }
+
+    #[test]
+    fn replays_real_app_tauri_ipc_payloads_into_overlay() {
+        let ipc_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Test/samata-v3/ocr-test/captured_tauri_ipc.json");
+        let raw = std::fs::read_to_string(&ipc_path)
+            .expect("captured_tauri_ipc.json okunamadı (önce node ui-test/run_app_tauri_test.cjs çalıştırın)");
+        let payloads: Vec<SetOverlayAbilitiesPayload> =
+            serde_json::from_str(&raw).expect("Tauri IPC JSON deserializasyonu başarısız");
+
+        assert!(
+            payloads.iter().any(|p| p.champion_key == "zed" && p.abilities.len() == 4),
+            "Zed IPC payload bulunmalı"
+        );
+        assert!(
+            payloads.iter().any(|p| p.champion_key == "syndra" && p.abilities.len() == 4),
+            "Syndra IPC payload bulunmalı"
+        );
+
+        let overlay = Overlay::default();
+
+        for p in payloads {
+            overlay.set_abilities_for_champion(&p.champion_key, p.abilities);
+            if p.champion_key == "zed" {
+                let s = overlay.shared.lock().unwrap();
+                let (slot, _, _) = match_bound_slot("Keskin Shuriken yeteneğin 50 Yetenek Hızı kazanır", &s.ability_index);
+                assert_eq!(slot.as_deref(), Some("Q"));
+            } else if p.champion_key == "syndra" {
+                let s = overlay.shared.lock().unwrap();
+                let (slot, _, _) = match_bound_slot("İrade Gücü yeteneğin 50 Yetenek Hızı kazanır", &s.ability_index);
+                assert_eq!(slot.as_deref(), Some("W"));
+            }
+        }
+    }
 }

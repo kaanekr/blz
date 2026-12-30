@@ -169,6 +169,16 @@ pub struct OcrCardDetection {
     pub confidence: f64,
     pub center_x: f64,
     pub title_y: f64,
+    #[serde(default)]
+    pub body_text: Option<String>,
+    #[serde(default)]
+    pub bound_slot: Option<String>,
+    #[serde(default)]
+    pub bound_confidence: Option<f64>,
+    #[serde(default)]
+    pub bound_source: Option<String>,
+    #[serde(default)]
+    pub body_fingerprint: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

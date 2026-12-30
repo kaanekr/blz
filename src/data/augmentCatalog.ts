@@ -1,4 +1,5 @@
 import augmentData from "./generated/augments.json";
+import mayhemSlots from "../engine/v5/slots.json";
 import { AugmentCatalogEntry, GameMode } from "../types/game";
 import { CatalogItem, ITEMS, RawStats, StatKey, findItem } from "./itemCatalog";
 
@@ -325,6 +326,11 @@ export function mergeRemoteCatalog(remote: AugmentCatalogEntry[]): AugmentCatalo
 /** Aynı ada sahip Arena/Şamata kayıtları karışmasın diye katalog moda göre süzülür. */
 export function catalogForMode(catalog: AugmentCatalogEntry[], mode: GameMode): AugmentCatalogEntry[] {
   if (mode === "arena") return catalog.filter((a) => a.mode !== "aram");
-  if (mode === "aram" || mode === "aram_mayhem") return catalog.filter((a) => a.mode !== "arena");
+  if (mode === "aram_mayhem") {
+    const slots: Record<string, string | null> = mayhemSlots;
+    return catalog.filter(a => a.mode !== "arena" && Object.hasOwn(slots, a.id))
+      .map(a => ({ ...a, spellBound: (slots[a.id] ?? undefined) as AugmentCatalogEntry["spellBound"] }));
+  }
+  if (mode === "aram") return catalog.filter((a) => a.mode !== "arena");
   return catalog;
 }

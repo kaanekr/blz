@@ -6,4 +6,5 @@ export const GRADE_STYLE: Record<AugmentRecommendation["grade"], string> = {
   A: "border-sky-400/50 bg-sky-500/20 text-sky-300",
   B: "border-zinc-600 bg-zinc-800 text-zinc-300",
   C: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+  D: "border-red-700/50 bg-red-950/60 text-red-400",
 };

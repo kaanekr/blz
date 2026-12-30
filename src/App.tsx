@@ -20,6 +20,10 @@ import { TrainingPanel } from "./components/TrainingPanel";
 import { AUGMENT_CATALOG, catalogForMode, mergeRemoteCatalog } from "./data/augmentCatalog";
 import { OpggData } from "./data/opgg";
 import { loadBuildStyle, saveBuildStyle, styleOptions } from "./engine/buildStyles";
+import { AbilitySlot, BoundSlotMap, reconcileBoundSlots, setManualBoundSlot } from "./engine/boundSlotState";
+import { extractChampionAbilities, AbilityDictionary } from "./services/abilityBridge";
+import abilityDictionary from "./data/abilityDictionary.json";
+import { recommendLiveV5, liveV5Paths } from "./engine/liveV5";
 import { rateItem, usesOpgg } from "./engine/items";
 import { Decision, advance, buyItem, dealCards, removeItem, startSimulation, whyNotBuy } from "./engine/simulation";
 import { CatalogItem, GAME_DATA_VERSION, findItem } from "./data/itemCatalog";
@@ -32,7 +36,6 @@ import {
   listEnemies,
   loadAbilities,
   parseCoachReply,
-  recommendAugments,
   recommendSituationalItems,
 } from "./engine/recommender";
 import {
@@ -53,6 +56,7 @@ import {
   requestScan,
   scoutLobbyPlayers,
   setOverlayLocked,
+  setOverlayAbilities,
   toggleOverlayWindow,
 } from "./services/tauriBridge";
 import { useTraining } from "./services/training";
@@ -128,6 +132,8 @@ export default function App() {
   const [simMessage, setSimMessage] = useState("");
   const training = useTraining();
 
+  const [boundSlots, setBoundSlots] = useState<BoundSlotMap>({});
+  const [v5Path, setV5Path] = useState("");
   const [offeredIds, setOfferedIds] = useState<number[]>([]);
   const [pickedIds, setPickedIds] = useState<number[]>([]);
   // Boşsa tüm rakipler; doluysa yalnızca seçilen rakiplere göre öneri yapılır.
@@ -170,17 +176,19 @@ export default function App() {
     setPickedIds(next.pickedIds);
     setFocusIds(next.focusIds);
     setBuildStyle(next.buildStyle);
+    setBoundSlots(next.boundSlots ?? {});
+    setV5Path(next.v5Path ?? "");
   }, []);
 
   /** Kullanıcı eylemleri buradan geçer: yerel durumu günceller ve diğer pencereye iletir. */
   const updateSelection = useCallback(
     (patch: Partial<SelectionState>) => {
-      const next = { offeredIds, pickedIds, focusIds, buildStyle, ...patch };
+      const next = { offeredIds, pickedIds, focusIds, buildStyle, boundSlots, v5Path, ...patch };
       applySelection(next);
       // Simülasyon seçimleri canlı maçı izleyen diğer pencereye sızmasın.
       if (!useSimulation) broadcastSelection(next);
     },
-    [offeredIds, pickedIds, focusIds, buildStyle, applySelection, useSimulation]
+    [offeredIds, pickedIds, focusIds, buildStyle, boundSlots, v5Path, applySelection, useSimulation]
   );
 
   useEffect(() => {
@@ -206,6 +214,8 @@ export default function App() {
     setDecisions([]);
     setSimMessage("");
     lastMatch.current = null;
+    setBoundSlots({});
+    setV5Path("");
   }, [currentScenario, useSimulation]);
 
   // Yeni maç (şampiyon değişti ya da süre geri sardı): önceki maçın eklentileri silinir.
@@ -217,6 +227,10 @@ export default function App() {
       setOfferedIds([]);
       setPickedIds([]);
       setFocusIds([]);
+      setBoundSlots({});
+      setV5Path("");
+      setCardsOpen(false);
+      setLastScan(null);
     }
     lastMatch.current = { champion, gameTime };
   }, [liveSnapshot, useSimulation]);
@@ -330,9 +344,17 @@ export default function App() {
     () => recommendSituationalItems(activeSnapshot, pickedAugments, threats, opgg),
     [activeSnapshot, pickedAugments, threats, opgg]
   );
+  const v5Paths = useMemo(() => liveV5Paths(activeSnapshot.activeChampion), [activeSnapshot.activeChampion]);
+  useEffect(() => {
+    setBoundSlots({});
+    setV5Path("");
+    const { championKey, abilities } = extractChampionAbilities(activeSnapshot.activeChampion, abilityDictionary as AbilityDictionary);
+    if (view === "main" && !useSimulation) void setOverlayAbilities(championKey, abilities).catch(() => {});
+  }, [activeSnapshot.activeChampion, useSimulation, view]);
+  const boundByAugment = useMemo(() => Object.fromEntries(Object.values(boundSlots).filter((entry) => entry.slot).map((entry) => [entry.augmentId, entry.slot])) as Record<number, AbilitySlot>, [boundSlots]);
   const augmentRecs = useMemo(
-    () => recommendAugments(offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg),
-    [offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg]
+    () => recommendLiveV5(offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment, v5Path || undefined),
+    [offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment, v5Path]
   );
 
   // Arka plandaki taramayı yalnızca ana pencere ayarlar.
@@ -366,9 +388,11 @@ export default function App() {
       if (result.cards.length > 0) {
         setOfferedIds(result.cards.map((c) => c.matchedId ?? 0));
         setCardsOpen(true);
+        setBoundSlots((prev) => reconcileBoundSlots(prev, result.cards, { cardsOpen: true }));
         return;
       }
       setCardsOpen(false);
+      setBoundSlots({});
       const picked = result.pickedId;
       if (picked === null) return;
       setPickedIds((ids) => (ids.includes(picked) ? ids : [...ids, picked]));
@@ -400,7 +424,9 @@ export default function App() {
     const next = [...offeredIds];
     while (next.length < 3) next.push(0);
     next[slotIndex] = augmentId ?? 0;
-    updateSelection({ offeredIds: next });
+    const nextBound = { ...boundSlots };
+    delete nextBound[slotIndex];
+    updateSelection({ offeredIds: next, boundSlots: nextBound });
   };
 
   const handlePickAugment = (aug: AugmentCatalogEntry) => {
@@ -410,7 +436,7 @@ export default function App() {
       const best = augmentRecs[0];
       logDecision({ kind: "augment", name: aug.nameTr, score: mine.score, bestName: best.augment.nameTr, bestScore: best.score });
     }
-    updateSelection({ pickedIds: [...pickedIds, aug.id], offeredIds: [] });
+    updateSelection({ pickedIds: [...pickedIds, aug.id], offeredIds: [], boundSlots: {} });
   };
 
   const logDecision = (decision: Decision) => setDecisions((list) => [...list, decision]);
@@ -419,7 +445,7 @@ export default function App() {
     setSimSnapshot(startSimulation(mode, champion, rivals));
     setDecisions([]);
     setSimMessage("");
-    updateSelection({ offeredIds: [], pickedIds: [], focusIds: [] });
+    updateSelection({ offeredIds: [], pickedIds: [], focusIds: [], boundSlots: {}, v5Path: "" });
   };
 
   const handleSimulatedBuy = (item: CatalogItem | undefined) => {
@@ -585,6 +611,10 @@ export default function App() {
     return <CardBadges cards={cardsOpen ? (lastScan?.cards ?? []) : []} recommendations={augmentRecs} />;
   }
 
+  const handleSelectBoundSlot = (slotIndex: number, augmentId: number, slot: AbilitySlot | null) => {
+    updateSelection({ boundSlots: setManualBoundSlot(boundSlots, slotIndex, augmentId, slot) });
+  };
+
   if (view === "overlay") {
     return (
       <OverlayView
@@ -601,6 +631,8 @@ export default function App() {
         scanError={scanError}
         scanning={scanning}
         onScanNow={handleScanNow}
+        boundSlots={boundSlots}
+        onSelectBoundSlot={handleSelectBoundSlot}
         locked={hudLocked}
         onToggleLock={() => void setOverlayLocked(!hudLocked)}
       />
@@ -770,7 +802,18 @@ export default function App() {
             onClearFocus={() => updateSelection({ focusIds: [] })}
           />
 
+          {activeSnapshot.gameMode === "aram_mayhem" && v5Paths.length > 0 && (
+            <label className="flex items-center gap-2 text-xs text-zinc-400">
+              Şamata oyun yolu
+              <select value={v5Path} onChange={(event) => updateSelection({ v5Path: event.target.value })} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200">
+                <option value="">Otomatik</option>
+                {v5Paths.map((path) => <option key={path} value={path}>{path}</option>)}
+              </select>
+            </label>
+          )}
           <AugmentAdvisor
+            boundSlots={boundSlots}
+            onSelectBoundSlot={handleSelectBoundSlot}
             catalog={modeCatalog}
             offeredIds={offeredIds}
             pickedAugments={pickedAugments}

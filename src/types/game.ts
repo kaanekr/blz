@@ -86,6 +86,7 @@ export interface AugmentCatalogEntry {
   category?: string[];
   /** Örsten çıkan eşya kartlarında gerçek eşya ID'si. */
   itemId?: number;
+  spellBound?: "Q" | "W" | "E" | "R" | "spell";
 }
 
 export interface StaticCatalogResponse {
@@ -103,6 +104,10 @@ export interface OcrCardDetection {
   confidence: number;
   centerX: number;
   titleY: number;
+  bodyText?: string;
+  boundSlot?: "Q" | "W" | "E" | "R" | null;
+  boundConfidence?: number;
+  boundSource?: "ocr" | "manual" | "verified" | "unknown";
 }
 
 export interface OcrScanResult {
@@ -200,10 +205,13 @@ export interface ItemRecommendation {
 export interface AugmentRecommendation {
   augment: AugmentCatalogEntry;
   score: number;
-  grade: "S+" | "S" | "A" | "B" | "C";
+  grade: "S+" | "S" | "A" | "B" | "C" | "D";
   reasons: string[];
   /** Puanı etkileyen rakip nedeni; rakiple özel bir bağı yoksa boştur. */
   versus?: string;
+  spellWarning?: string;
+  rerollHint?: string;
+  resolvedSlot?: { slot: "Q" | "W" | "E" | "R" | null; source: "ocr" | "manual" | "verified" | "unknown"; confidence?: number; abilityNameTr?: string; summary?: string; };
 }
 
 export interface LlmSettings {
