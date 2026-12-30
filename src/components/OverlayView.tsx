@@ -9,6 +9,8 @@ import {
 } from "../types/game";
 import { fitOverlayHeight, rememberOverlayPosition } from "../services/tauriBridge";
 import { GRADE_STYLE } from "./grades";
+import { BoundSlotPicker } from "./BoundSlotPicker";
+import { AbilitySlot, BoundSlotMap, findBoundEntryForAugment } from "../engine/boundSlotState";
 
 interface OverlayViewProps {
   snapshot: LiveGameSnapshot;
@@ -28,6 +30,8 @@ interface OverlayViewProps {
   onScanNow: () => void;
   locked: boolean;
   onToggleLock: () => void;
+  boundSlots?: BoundSlotMap;
+  onSelectBoundSlot?: (slotIndex: number, augmentId: number, slot: AbilitySlot | null) => void;
 }
 
 const LABEL = "text-[11px] font-semibold text-zinc-400";
@@ -48,6 +52,8 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
   onScanNow,
   locked,
   onToggleLock,
+  boundSlots,
+  onSelectBoundSlot,
 }) => {
   const root = useRef<HTMLDivElement>(null);
 
@@ -135,13 +141,26 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
           <section>
             <div className={LABEL}>{cardsOpen ? "Kartlar" : "Hangisini aldın?"}</div>
             <div className="mt-1 space-y-1">
-              {augments.map((rec, i) => (
-                <button
+              {augments.map((rec, i) => {
+                const boundEntry = findBoundEntryForAugment(boundSlots, rec.augment.id);
+                const physicalSlotIndex = boundEntry?.slotIndex ?? i;
+                return (
+                <div
                   key={rec.augment.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
+                  data-augment-id={rec.augment.id}
+                  data-rank-index={i}
+                  data-physical-slot={boundEntry?.slotIndex ?? -1}
                   title="Aldıysan tıkla; sonraki öneriler buna göre değişir"
                   onClick={() => onPickAugment(rec.augment)}
-                  className={`flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-zinc-800 ${
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onPickAugment(rec.augment);
+                    }
+                  }}
+                  className={`flex w-full cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-zinc-800 ${
                     i === 0 ? "bg-amber-500/10" : ""
                   }`}
                 >
@@ -162,11 +181,24 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
                         {rec.versus && (
                           <span className="line-clamp-2 text-[11px] leading-snug text-rose-200">{rec.versus}</span>
                         )}
+                        {rec.augment.spellBound === "spell" && onSelectBoundSlot && !locked && (
+                          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                            <BoundSlotPicker
+                              augmentId={rec.augment.id}
+                              slotIndex={physicalSlotIndex}
+                              currentSlot={boundEntry?.slot ?? rec.resolvedSlot?.slot ?? null}
+                              source={boundEntry?.source ?? rec.resolvedSlot?.source ?? "unknown"}
+                              confidence={boundEntry?.confidence ?? rec.resolvedSlot?.confidence}
+                              onSelect={onSelectBoundSlot}
+                            />
+                          </span>
+                        )}
                       </>
                     )}
                   </span>
-                </button>
-              ))}
+                </div>
+                );
+              })}
             </div>
           </section>
         )}

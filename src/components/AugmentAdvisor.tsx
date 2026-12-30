@@ -5,9 +5,13 @@ import {
   AugmentRecommendation,
   OcrScanResult,
 } from "../types/game";
+import { BoundSlotPicker } from "./BoundSlotPicker";
+import { AbilitySlot, BoundSlotMap, findBoundEntryForAugment } from "../engine/boundSlotState";
 import { GRADE_STYLE } from "./grades";
 
 interface AugmentAdvisorProps {
+  boundSlots?: BoundSlotMap;
+  onSelectBoundSlot?: (slotIndex: number, augmentId: number, slot: AbilitySlot | null) => void;
   catalog: AugmentCatalogEntry[];
   offeredIds: number[];
   pickedAugments: AugmentCatalogEntry[];
@@ -46,6 +50,8 @@ const KIND_LABEL: Record<string, { text: string; cls: string }> = {
 };
 
 export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
+  boundSlots,
+  onSelectBoundSlot,
   catalog,
   offeredIds,
   pickedAugments,
@@ -240,6 +246,8 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
       ) : (
         <div className="space-y-2.5">
           {recommendations.map((rec, idx) => {
+            const boundEntry = findBoundEntryForAugment(boundSlots, rec.augment.id);
+            const physicalSlot = boundEntry?.slotIndex ?? offeredIds.indexOf(rec.augment.id);
             const isTop = idx === 0;
             const alreadyPicked = pickedAugments.some((p) => p.id === rec.augment.id);
             return (
@@ -279,6 +287,10 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                       )}
                     </div>
                     <p className="mt-1 text-xs text-zinc-400">{rec.augment.descTr}</p>
+                    {rec.spellWarning && <p className="mt-1 text-xs text-amber-300">{rec.spellWarning}</p>}
+                    {rec.augment.spellBound === "spell" && physicalSlot >= 0 && onSelectBoundSlot && (
+                      <BoundSlotPicker augmentId={rec.augment.id} slotIndex={physicalSlot} currentSlot={boundEntry?.slot ?? null} source={boundEntry?.source ?? "unknown"} confidence={boundEntry?.confidence} onSelect={onSelectBoundSlot} />
+                    )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">

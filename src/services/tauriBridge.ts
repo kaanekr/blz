@@ -1,3 +1,5 @@
+import type { AbilitySlotName } from "./abilityBridge";
+import type { BoundSlotMap } from "../engine/boundSlotState";
 import { invoke } from "@tauri-apps/api/core";
 import { OpggData, opggChampionName, parseOpggStats } from "../data/opgg";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -66,6 +68,10 @@ export async function configureScanner(catalog: AugmentCatalogEntry[], auto: boo
 }
 
 /** Sonuç `listenScan` ile gelir. */
+export async function setOverlayAbilities(championKey: string, abilities: AbilitySlotName[]): Promise<void> {
+  if (isTauriRuntime()) await invoke<void>("set_overlay_abilities", { championKey, abilities });
+}
+
 export async function requestScan(): Promise<void> {
   if (!isTauriRuntime()) throw new Error("Ekran OCR yalnızca masaüstü uygulamasında çalışır.");
   await invoke<void>("scan_now");
@@ -214,6 +220,8 @@ export async function rememberOverlayPosition(): Promise<() => void> {
 
 /** Ana pencere ile overlay ayrı webview'lardır; seçimler bu olayla eşitlenir. */
 export interface SelectionState {
+  boundSlots?: BoundSlotMap;
+  v5Path?: string;
   offeredIds: number[];
   pickedIds: number[];
   focusIds: string[];

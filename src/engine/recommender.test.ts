@@ -145,9 +145,18 @@ describe("build'e göre öneri", () => {
     expect(build("auto")).toEqual(build(undefined as unknown as BuildStyle));
   });
 
+  it("Şamata yalnızca V5'in 241 kartını ve doğru tuş türlerini kullanır", () => {
+    const cards = catalogForMode(AUGMENT_CATALOG, "aram_mayhem");
+    expect(new Set(cards.map(c => c.id)).size).toBe(241);
+    expect(cards.filter(c => c.spellBound === "spell")).toHaveLength(32);
+    expect(cards.filter(c => c.spellBound && c.spellBound !== "spell")).toHaveLength(4);
+    expect(cards.find(c => c.id === 2006)).toBeUndefined();
+  });
+
   it("eklentinin kendi etkisini şart sanmaz, gerçek şartı aramayı sürdürür", () => {
     const why = (id: number, champion: string) =>
-      recommendAugments([id], game(champion, [], AD_BURST, "aram_mayhem"), [], catalogForMode(AUGMENT_CATALOG, "aram_mayhem"))[0];
+      // Exercise the legacy rules including historical cards outside the V5 pool.
+      recommendAugments([id], game(champion, [], AD_BURST, "aram_mayhem"), [], catalogForMode(AUGMENT_CATALOG, "aram"))[0];
     expect(why(3086, "Fiddlesticks").reasons.join()).not.toMatch(/çalıştıramaz|az yararlanır/); // ARILAR: yetenek yeter
     expect(why(2006, "Lux").reasons.join()).not.toMatch(/çalıştıramaz|az yararlanır/); // saldırı ve yetenekler
     expect(why(1022, "Lux").reasons.join()).toContain("az yararlanır"); // saldırı hızı: eğilim
