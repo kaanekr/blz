@@ -105,7 +105,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
 
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={button} onClick={onDeal}>
-          3 kart dağıt
+          Kart dağıt
         </button>
         <button type="button" className={button} onClick={() => onAdvance(120)}>
           2 dakika ilerlet

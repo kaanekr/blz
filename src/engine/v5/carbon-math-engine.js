@@ -1,8 +1,6 @@
 /* BLZ ARAM Samata V5 - Carbon Mathematical & Trigger Engine v2 (Unified Single-Source)
- * Strictly isolated under Test/samata-v5/carbon/.
- * Zero champion-name hardcoded overrides. Zero invented coefficients.
- * Zero double-counting: when Carbon computes a card, it REPLACES V5's estimate
- * so trigger counts, damage/EHP numbers, mathLines, and score are 100% consistent.
+ * Tooltip coefficients come from the local catalog. Combat windows and
+ * conditional uptime are estimates, not measurements of a live fight.
  */
 (function (root) {
   "use strict";
@@ -172,6 +170,10 @@
       avgMaxHp = sumHp / list.length;
     }
 
+    // Secondary targets only count for damage independently applied to
+    // each nearby enemy. Shared volleys (Blade Waltz) keep one total.
+    const melee = list.filter(key => root.SamataV5?.getChampion?.(key)?.isMelee).length;
+    const nearby = 1 + Math.max(0, list.length - 1) * (0.08 + 0.22 * melee / Math.max(1, list.length));
     const armorPenPct = clamp(Number(stats.armorPenPct || 0), 0, 0.85);
     const lethality = Math.max(0, Number(stats.lethality || 0));
     const flatArmorPen = lethality * (0.6 + 0.4 * (lvl / 18));
@@ -187,6 +189,7 @@
     return {
       knownBuilds,
       enemyCount: list.length,
+      nearby: round2(nearby),
       avgArmor: round1(avgArmor),
       avgMr: round1(avgMr),
       avgMaxHp: Math.round(avgMaxHp),
@@ -292,6 +295,11 @@
     return baseCd / (1 + Math.max(0, Number(haste || 0)) / 100);
   }
 
+  const snowballs = new Set([1329, 1358, 1392, 2080, 2088]);
+  // A single opportunity with the active ready, not one cast per hit.
+  const actives = new Set([1006, 1187, 1310, 1386, 1401, 3004, 3071, 3079, 2134]);
+  const dashBasics = kit => kit.basic.filter(a => ["dash", "blink"].includes(a.mobilityType));
+
   // 5) 3s & 10s Combat Windows + Strict ICD Gate
   function simulateCombatWindows(rec, champ, kit, stats, level, ownedSet, effectiveSlot) {
     const haste = Number(stats.abilityHaste || 0);
@@ -315,7 +323,38 @@
     const fam = rec.triggerFamily;
 
     let rawEvents3s = 0, rawEvents10s = 0, eventKind = "mixed_hit";
-    if (fam === "on_attack_ap") {
+    if (snowballs.has(rec.id) || actives.has(rec.id)) {
+      eventKind = snowballs.has(rec.id) ? "snowball" : "active";
+      rawEvents3s = rawEvents10s = 1;
+    } else if ([1027, 1315].includes(rec.id) || fam === "dash_blink") {
+      eventKind = "dash";
+      const mobility = dashBasics(kit);
+      const uses = seconds => mobility.reduce((sum, a) =>
+        sum + 1 + Math.floor((seconds - 0.01) / getAbilityCdAtLevel(a, level, haste + (ownedSet.has(1019) ? 175 : 0))), 0);
+      rawEvents3s = uses(3);
+      rawEvents10s = uses(10);
+    } else if (rec.id === 1079) {
+      eventKind = "stacked_attack";
+      rawEvents3s = Math.max(0, attacks3s - rec.values.StackCap);
+      rawEvents10s = Math.max(0, attacks10s - rec.values.StackCap);
+    } else if ([1025, 2032, 2098, 2139, 3150].includes(rec.id)) {
+      eventKind = "conditional";
+      rawEvents3s = rawEvents10s = 1;
+    } else if (rec.id === 1051) {
+      eventKind = "fourth_attack";
+      rawEvents3s = attacks3s / 4;
+      rawEvents10s = attacks10s / 4;
+    } else if (fam === "spell_trigger" || fam === "long_range_poke") {
+      eventKind = "spell_cast";
+      rawEvents3s = casts3s;
+      rawEvents10s = casts10s;
+    } else if (rec.id === 2005) {
+      // Tek bir tamamlanmış stil zincirinin teorik getirisi. Sık isabet
+      // otomatik olarak yeni zincir değildir. Erişim canlı bağlamda tartılır.
+      eventKind = "style_chain";
+      rawEvents3s = 0;
+      rawEvents10s = 1;
+    } else if (fam === "on_attack_ap") {
       eventKind = "on_attack";
       rawEvents3s = attacks3s * (kit.empoweredCount > 0 ? 1.18 : 1.0);
       rawEvents10s = attacks10s * (kit.empoweredCount > 0 ? 1.15 : 1.0);
@@ -333,10 +372,6 @@
       const src = kit.selfShieldCount + kit.allyShieldCount * 1.1;
       rawEvents3s = src > 0 ? clamp(0.8 + src * 0.6, 0.5, 3.0) : 0.05;
       rawEvents10s = src > 0 ? clamp(1.6 + src * 1.3, 0.6, 6.0) : 0.15;
-    } else if (fam === "dash_blink") {
-      eventKind = "dash";
-      rawEvents3s = kit.dashBlinkCount > 0 ? kit.dashBlinkCount * 0.9 : 0;
-      rawEvents10s = kit.dashBlinkCount > 0 ? kit.dashBlinkCount * 2.1 : 0;
     } else if (fam === "cc_apply") {
       eventKind = "cc";
       rawEvents3s = kit.hardCcCount > 0 ? kit.hardCcCount * 0.8 : kit.softCcCount * 0.45;
@@ -384,9 +419,9 @@
       triggers10s = Math.min(rawEvents10s, max10);
     }
 
-    const subTicksPerProc = (rec.ticksPerSecond && rec.damageDurationSec)
+    const subTicksPerProc = rec.id === 2005 ? 10 : rec.values?.TotalHits || ((rec.ticksPerSecond && rec.damageDurationSec)
       ? Math.max(1, Math.round(rec.ticksPerSecond * rec.damageDurationSec))
-      : 1;
+      : 1);
 
     return {
       eventKind,
@@ -519,7 +554,13 @@
     let castRateGainPct = 0;
     let detail = null;
 
-    if (q.cooldownRefundFlat > 0) {
+    if (snowballs.has(rec.id)) {
+      detail = "Hız yalnızca Kartopu için geçerli. Hazırsa tek kullanım varsayıldı.";
+    } else if (rec.id === 1019) {
+      const affected = dashBasics(summarizeKit(champ));
+      castRateGainPct = round1(100 * q.flatHaste / (100 + curHaste) * affected.length / 3);
+      detail = `Atılma hızı yalnızca hareket yeteneklerine uygulanır (${affected.map(a => a.slot).join(", ") || "uygun temel yetenek yok"}).`;
+    } else if (q.cooldownRefundFlat > 0) {
       const effAvgCd = Math.max(q.minCdr || 0.5, sim.effAvgCd);
       const refundPerSec = (sim.triggers10s / 10) * q.cooldownRefundFlat;
       const gain = clamp(refundPerSec / Math.max(0.8, effAvgCd * 0.45), 0, 1.5);
@@ -621,8 +662,69 @@
     let futureScore = 0;
     let mathEvaluated = false;
 
-    // A) Evaluate markup-verified Riot formulas (NO unmapped_param, NO slow/ms/size/tenacity as damage!)
-    for (const f of rec.formulas || []) {
+    // Group effects by activation. Cast count, targets and hits per cast
+    // are different units. Do not award extra trigger or AP points for
+    // damage already summed over the window.
+    const scoped = ["active", "snowball"].includes(sim.eventKind) || [1027, 2098].includes(rec.id);
+    const formulas = rec.formulas || [];
+    if (scoped) {
+      const value = f => f ? evalRiotFormula(f, stats, level, 0, tgt) : 0;
+      const damage = formulas.filter(f => f.role.startsWith("damage_") && f.role !== "damage_amp");
+      let net = 0;
+      if (rec.id === 2098) {
+        net = rec.values.BaseVitalDamage * tgt.avgMaxHp;
+        itemScore = 18 * value(formulas.find(f => f.key === "VitalHeal")) / stats.maxHp;
+        lines.push("Bir zayıf nokta isabeti, hedefin azami canının %6'sı gerçek hasar. Ek yükler hariç.");
+      } else if (rec.id === 1310) {
+        const back = value(formulas.find(f => f.key === "BasicAttackDamage"));
+        const ambush = value(formulas.find(f => f.key === "TotalDamage"));
+        // First hit from stealth and conditional backstabs are separate.
+        const behind = champ.isMelee ? 0.5 : 0.25;
+        net = (ambush * (1 + behind * 0.55) + back * behind * stats.attackSpeed * 3) * tgt.physMult;
+        lines.push("Görünmezlikten tek açılış. Arkadan vuruşlar ilk 3 sn için tahmini. Ölüm patlaması garanti sayılmaz.");
+      } else if (rec.id === 1006) {
+        net = value(damage[0]) * sim.subTicksPerProc * tgt.magicMult;
+        lines.push(`Tek kullanımda ${sim.subTicksPerProc} vuruş, tüm hedeflere dağılan toplam hasar. İsabet etkileri hariç.`);
+      } else if (rec.id === 1027) {
+        // The explosion follows a delay. A dash is an opportunity, not a guaranteed hit.
+        const hit = kit.hardCcCount > 0 ? 0.65 : 0.45;
+        net = value(damage[0]) * sim.triggers10s * hit * tgt.physMult * (1 + 0.5 * ((tgt.nearby || 1) - 1));
+        lines.push(`10 sn içinde ${sim.triggers10s} temel atılma fırsatı. Gecikmeli patlama için tahmini isabet %${Math.round(hit * 100)}.`);
+      } else if (rec.id === 3071) {
+        net = (value(damage[0]) + value(damage[1])) / 2 * tgt.magicMult;
+        lines.push("Tek kullanım, asgari ve azami hasarın ortalaması.");
+      } else if (rec.id === 3004) {
+        net = (value(formulas[0]) + value(formulas[1])) / 2 * tgt.physMult;
+        lines.push("Tek roket, orta mesafe tahmini. Eksik can hasarı hariç.");
+      } else if (rec.id !== 2134 && damage.length) {
+        const f = damage[0];
+        net = value(f) * (rec.id === 1358 || f.role === "damage_true" ? 1 : f.role === "damage_physical" ? tgt.physMult : tgt.magicMult);
+      }
+      if (net > 0 || rec.id === 1027) {
+        const fraction = net / tgt.avgMaxHp;
+        mechScore = net > 0 ? 6 + 18 * fraction : 0;
+        lines.push(`Tahmini toplam ~${Math.round(net)} hasar (hedef canının %${round1(fraction * 100)} kadarı).`);
+        mathEvaluated = true;
+      }
+    }
+    for (const f of scoped ? [] : formulas) {
+      if (rec.id === 2005 && f.role === "damage_physical") {
+        // Normal ve düşük can kritik atışları aynı anda gerçekleşmez.
+        // Hedef canı bilinmediği için temel hesapta normal atış kullan.
+        if (f.key !== "Calc_Damage_Per_Shot") continue;
+        const shot = evalRiotFormula(f, stats, level, 0, tgt) * tgt.physMult;
+        const volley = shot * sim.subTicksPerProc;
+        // Damage is already mitigated. Do not apply armor twice via EHP.
+        const targets = tgt.nearby || 1;
+        const speed = evalRiotFormula(formulas.find(g => g.role === "move_speed"), stats, level, 0, tgt);
+        mechScore += clamp(6 + volley * targets / tgt.avgMaxHp * 18, 2, 22);
+        // Estimate average speed during buildup at half of the six-step chain.
+        itemScore += 30 * speed * 3;
+        lines.push(`Salvo alanında tahmini ${targets} hedef. Stil yükü başına %${round2(speed * 100)} hareket hızı (ortalama 3 yük varsayımı).`);
+        mathEvaluated = true;
+        lines.push(`Tek tam salvo · 10 normal isabet × ~${Math.round(shot)} ≈ ${Math.round(volley)} fiziksel hasar. Düşük can kritiği hariç.`);
+        continue;
+      }
       if (f.role === "unmapped_param" || f.role === "slow" || f.role === "move_speed" || f.role === "size" || f.role === "tenacity" || f.role === "cooldown_sec" || f.role === "repeat_mod" || f.role === "on_hit_effectiveness" || f.role === "gold") {
         continue;
       }
@@ -663,10 +765,13 @@
           lines.push(`[Riot AST] ${f.key}: +%${Math.round(ampVal * 100)} hasar çarpanı`);
         }
       } else if (f.role === "shield" || f.role === "heal" || f.role === "missing_hp_heal") {
-        const rawVal = f.role === "missing_hp_heal"
+        if (rec.id === 2099 && f.key === "Calc_Heal_Max") continue;
+        const rawVal = rec.id === 2099 && f.key === "Calc_Heal_Min"
+          ? (evalRiotFormula(f, stats, level, 0, tgt) + evalRiotFormula(formulas.find(g => g.key === "Calc_Heal_Max"), stats, level, 0, tgt)) / 2
+          : f.role === "missing_hp_heal"
           ? tgt.avgMaxHp * 0.4 * evalRiotFormula(f, stats, level, 0, tgt)
           : evalRiotFormula(f, stats, level, stack.active ? stack.avgActiveStacks10s : 0, tgt);
-        if (rawVal > 0) {
+        if (rawVal >= 1) {
           const ehpVal = ehp.ehpValueOfHealOrShield(rawVal);
           const pctSelf = clamp(ehpVal / ehp.avgEhp, 0, 1.5);
           mechScore += clamp(6 + pctSelf * 18, 3, 22);
@@ -706,21 +811,21 @@
       mechScore += clamp(curAp * 0.10, 2, 16);
       mathEvaluated = true;
       lines.push(`[Riot] Zombeyin: 30 + 0,04 × ${Math.round(stats.bonusHp)} ilave can = +${round1(curAp)} YG (kesintisiz)`);
-    } else if (q.apAmp && rec.id !== 3059) {
+    } else if (q.apAmp && rec.id !== 3059 && rec.id !== 1053 && !(q.adAmp && isAdPath)) {
       const gain = stats.ap * q.apAmp;
       itemScore += clamp(gain * (isApPath ? 0.12 : 0.03), 0, 14);
       mechScore += isApPath ? 7 : -2;
       mathEvaluated = true;
       lines.push(`[Riot] APAmp +%${Math.round(q.apAmp * 100)} -> ~+${round1(gain)} YG`);
     }
-    if (q.adAmp) {
-      const gain = stats.totalAd * q.adAmp;
+    if (q.adAmp && rec.id !== 1053 && (!q.apAmp || isAdPath)) {
+      const gain = (q.apAmp ? stats.bonusAd : stats.totalAd) * q.adAmp;
       itemScore += clamp(gain * (isAdPath ? 0.16 : 0.03), 0, 14);
       mechScore += isAdPath ? 7 : -2;
       mathEvaluated = true;
       lines.push(`[Riot] ADAmp +%${Math.round(q.adAmp * 100)} -> ~+${round1(gain)} SG`);
     }
-    if (q.healthAmp) {
+    if (q.healthAmp && rec.id !== 1053) {
       const ehpGain = ehp.ehpGainFromHp(stats.maxHp * q.healthAmp);
       itemScore += clamp((ehpGain / ehp.avgEhp) * 24, 0, 14);
       mechScore += isTankPath ? 10 : 4;
@@ -728,10 +833,11 @@
       lines.push(`[Riot] HealthAmp +%${Math.round(q.healthAmp * 100)} -> +${Math.round(ehpGain)} EHP`);
     }
     if (q.damageReduction && rec.id !== 1013) {
-      const ehpGainPct = (1 / Math.max(0.25, 1 - q.damageReduction)) - 1;
-      mechScore += clamp(ehpGainPct * 28, 4, 18);
+      const chance = rec.id === 1080 ? Math.min(rec.values.MaxChance, stats.critChance + rec.values.CritChance) : 1;
+      const ehpGainPct = (1 / Math.max(0.25, 1 - chance * q.damageReduction)) - 1;
+      mechScore += clamp(ehpGainPct * 28, rec.id === 1080 ? 0 : 4, 18);
       mathEvaluated = true;
-      lines.push(`[Riot] Hasar Azaltma %${Math.round(q.damageReduction * 100)} -> +%${round1(ehpGainPct * 100)} EHP`);
+      lines.push(`[Riot] Hasar Azaltma %${Math.round(q.damageReduction * 100)} × %${round1(chance * 100)} olasılık → +%${round1(ehpGainPct * 100)} EHP`);
     }
     if (q.percentPen > 0) {
       const use = (isApPath || isAdPath) ? 1.0 : 0.25;
@@ -775,7 +881,94 @@
       mathEvaluated = true;
       lines.push(`[Riot] Dön Kazan: dönüş yeteneklerinde +%${Math.round((ov.SpinDamageAmp || 0.3) * 100)} hasar, +${ov.SpinHaste || 30} YH`);
     }
-    if (cdEcon.detail) {
+    if (rec.id === 1053) {
+      // Alternate forms on respawn. Adaptive power is granted once.
+      const adaptive = isAdPath ? stats.totalAd * q.adAmp : stats.ap * q.apAmp;
+      const large = clamp(adaptive * (isAdPath ? 0.16 : 0.12), 0, 14) + q.healthAmp * 24 + (isTankPath ? 10 : 4);
+      const small = clamp(cdEcon.castRateGainPct * 0.14, 0, 14) + 6;
+      mechScore = (large + small) / 2;
+      mathEvaluated = true;
+      lines.push("Dirilişte iki biçimden biri gelir. Güç ve can ile hız biçimleri eşit olasılıkla değerlendirildi.");
+    } else if (rec.id === 3063) {
+      const hp = Math.max(0, stats.bonusHp);
+      const pen = 10 + 15 * (level - 1) / 17 + hp * 0.05;
+      const useful = Math.min(tgt.effArmor, pen);
+      const physical = isAdPath ? 1 : isTankPath ? 0.35 : 0.12;
+      const gain = physical * useful / (100 + tgt.effArmor - useful);
+      const retained = 1 - hp / Math.max(1,stats.maxHp);
+      // Approximate relative trade value: damage output × remaining health.
+      mechScore = 50 * ((1 + gain) * retained - 1);
+      itemScore = triggerScore = 0;
+      mathEvaluated = true;
+      lines.length = 0;
+      lines.push(`−${Math.round(hp)} ilave can · +${round1(pen)} zırh deşme · hedefe etkili ${round1(useful)}`,
+        `Tahmini hasar +%${round1(gain*100)} · kalan can %${round1(retained*100)}`);
+    } else if (rec.id === 1004) {
+      // Estimate the lost share of the rotation before rewarding the amplified basics.
+      const ult = kit.ult;
+      const profile = root.SamataUltimateProfiles?.[champ.key] || {};
+      const flags = profile.flags || {};
+      // Compare one ready rotation in pre-mitigation units. Where coefficients
+      // are absent, approximate one spell from level and adaptive investment.
+      const unit = 60 + 10 * level + Math.max(stats.ap * 0.55, stats.bonusAd * 0.8);
+      const power = a => {
+        const rows = profile[a.slot];
+        if (!rows?.length) return a.damageTypes.length ? unit : 0;
+        return rows.reduce((sum, row) => sum + row.reduce((d, [type,values]) => {
+          const stage = a.slot === "R" && values.length === 3 ? Number(level >= 11) + Number(level >= 16)
+            : Math.round((values.length - 1) * clamp((level - 1) / 17,0,1));
+          const scale = {"":100,"% AP":stats.ap,"% AD":stats.totalAd,"% bonus AD":stats.bonusAd}[type];
+          return d + values[stage] * scale / 100;
+        },0),0) / rows.length;
+      };
+      const utility = a => unit * (Number(a.ccType === "hard_cc") +
+        Number(a.healType !== "none" || a.shieldType !== "none") + Number(a.mobilityType !== "none") / 2);
+      const rotation = kit.basic.reduce((sum,a) => sum + Math.max(unit/3,power(a)+utility(a)),0);
+      const globalHit = flags.global && ult?.rawRange >= 10000 && ult.damageTypes.length;
+      const targets = globalHit ? 1 + 4 * 0.65 : ult?.isAoE ? 1.5 : 1;
+      const reasons = [];
+      let lost = 0;
+      if (ult) {
+        lost = Math.max(unit/2, power(ult) + utility(ult)) * targets;
+        if (globalHit) reasons.push("harita geneli çoklu hedef");
+        if (flags.targeted && ult.damageTypes.length) {
+          lost *= 1.2;
+          reasons.push("hedef seçilen hasar");
+        }
+        if (flags.execute) { lost += unit / 2; reasons.push("koşullu infaz"); }
+        if (flags.save) { lost += unit; reasons.push("koruma"); }
+        if (flags.form) { lost += rotation; reasons.push("ikinci yetenek seti"); }
+        if (flags.copy) { lost += rotation * 0.65; reasons.push("rakip ultisini kopyalama"); }
+        if (ult.ccType === "hard_cc") reasons.push("kitle kontrolü");
+        if (ult.isAmmoUlt) { lost += unit / 2; reasons.push("çoklu yük"); }
+        const tied = [1011,1088,1112,1194,1211,1344,1349,1413,3055,3118].filter(id => ownedSet.has(id));
+        if (tied.length) {
+          const repeat = Number(tied.includes(1088));
+          lost += repeat * lost + (tied.length - repeat) * unit;
+          reasons.push(`${tied.length} ulti eklentisi devre dışı`);
+        }
+      }
+      const impact = lost / Math.max(1,rotation + lost);
+      const basics = kit.basic.filter(a => a.damageTypes?.length || a.healType !== "none" || a.shieldType !== "none");
+      const coverage = basics.length / 3;
+      const gain = (1 + rec.values.DamageAmp * coverage) * (1 + 0.5 * cdEcon.castRateGainPct / 100);
+      const bonus = 40 * (gain - 1);
+      const cost = 40 * gain * impact;
+      mechScore = bonus - cost;
+      mathEvaluated = true;
+      lines.push(`${ult?.nameTr || "R"} mühürlenir. Tahmini ulti payı %${Math.round(impact * 100)}. ${basics.length} temel yetenek, +%35 etki ve +70 hız birlikte hesaplandı.`);
+      lines.push(`Temel yetenek kazancı +${round1(bonus)} · Ulti kaybı −${round1(cost)} · Net mekanik ${round1(mechScore)}`);
+      lines.push(`Hazır komboda tahmin · ${reasons.join(", ") || "yetenek etkisi"} · ${profile.R ? "yerel 25.08 katsayıları" : "yaklaşık yetenek değeri"}`);
+    } else if (rec.id === 1019) {
+      const moves = dashBasics(kit);
+      const extra = moves.reduce((n,a) => {
+        const casts = haste => Math.floor(9.99 / getAbilityCdAtLevel(a, level, haste));
+        return n + casts(stats.abilityHaste + q.flatHaste) - casts(stats.abilityHaste);
+      }, 0);
+      mechScore = moves.length ? 24 * extra / (extra + 3) : -14;
+      mathEvaluated = true;
+      lines.push(cdEcon.detail, `10 sn içinde en fazla ${extra} ek kullanım fırsatı.`);
+    } else if (cdEcon.detail) {
       triggerScore += clamp(cdEcon.castRateGainPct * 0.14, 0, 14);
       mathEvaluated = true;
       lines.push(`[Riot] ${cdEcon.detail}`);
@@ -806,6 +999,7 @@
 
     return {
       id: aug.id,
+      replaceCombat: scoped || [1004, 1019, 1053, 1079, 2005, 3063].includes(rec.id),
       catalogClass,
       coeffFound: rec.coeffFound,
       mathEvaluated,
@@ -817,7 +1011,7 @@
       critInfo,
       targetMitigation: tgt,
       scores: {
-        mechScore: round1(clamp(mechScore, -16, 24)),
+        mechScore: round1(rec.id === 1004 ? mechScore : clamp(mechScore, -16, 24)),
         triggerScore: round1(clamp(triggerScore, -4, 16)),
         itemScore: round1(clamp(itemScore, -2, 16)),
         futureScore: round1(clamp(futureScore, 0, 12))
@@ -843,9 +1037,9 @@
     if (c.mathEvaluated && c.catalogClass === "gercek_formul") {
       // REPLACE old V5 heuristic scores (ZERO double-counting!)
       // Keep V5's basePower, buildFit, enemyImpact, gamePhase, completedCombo, statSupport, incompatibilities, evidenceConfidence intact.
-      if (c.scores.mechScore !== 0) comps.mechanicFit = c.scores.mechScore;
-      if (c.scores.triggerScore !== 0 || c.sim.icdGated) comps.triggerFreq = c.scores.triggerScore;
-      if (c.scores.itemScore !== 0) comps.itemContribution = c.scores.itemScore;
+      if (c.replaceCombat || c.scores.mechScore !== 0) comps.mechanicFit = c.scores.mechScore;
+      if (c.replaceCombat || c.scores.triggerScore !== 0 || c.sim.icdGated || c.sim.eventKind === "style_chain") comps.triggerFreq = c.scores.triggerScore;
+      if (c.replaceCombat || c.scores.itemScore !== 0) comps.itemContribution = c.scores.itemScore;
       if (c.scores.futureScore > 0) comps.futurePotential = round1(Math.max(comps.futurePotential, c.scores.futureScore));
       finalMathLines = c.mathLines; // SINGLE consistent set of lines (never concatenated with stale V5 lines!)
       finalTrig = {

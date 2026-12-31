@@ -119,12 +119,12 @@ export function removeItem(s: LiveGameSnapshot, itemId: number): LiveGameSnapsho
   return { ...withOwnItems(s, (items) => items.filter((i) => i !== held)), currentGold: s.currentGold + held.price };
 }
 
-/** Aynı kademeden, henüz alınmamış üç eklenti. */
-export function dealCards(catalog: AugmentCatalogEntry[], picked: number[], random: () => number = Math.random): number[] {
+/** Aynı kademeden, henüz alınmamış eklentiler. */
+export function dealCards(catalog: AugmentCatalogEntry[], picked: number[], random: () => number = Math.random, count = 3): number[] {
   const free = catalog.filter((a) => (a.kind ?? "augment") === "augment" && !picked.includes(a.id));
-  const tiers = ["Silver", "Gold", "Prismatic"].filter((t) => free.filter((a) => a.tier === t).length >= 3);
+  const tiers = ["Silver", "Gold", "Prismatic"].filter((t) => free.filter((a) => a.tier === t).length >= count);
   if (tiers.length === 0) return [];
   const tier = tiers[Math.floor(random() * tiers.length)];
   const pool = free.filter((a) => a.tier === tier).map((a) => a.id);
-  return Array.from({ length: 3 }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]);
+  return Array.from({ length: count }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]);
 }

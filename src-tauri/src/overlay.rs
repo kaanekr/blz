@@ -32,7 +32,7 @@ const CARD_BELOW_TITLE: f64 = 0.76;
 /// Komşu kart mesafesi, pencere genişliğine oranlı.
 fn pitch(cards: &[OcrCardDetection]) -> f64 {
     match (cards.first(), cards.last()) {
-        (Some(a), Some(b)) if cards.len() == 3 => (b.center_x - a.center_x) / 2.0,
+        (Some(a), Some(b)) if cards.len() >= 2 => (b.center_x - a.center_x) / (cards.len() - 1) as f64,
         _ => 0.25,
     }
 }
@@ -201,7 +201,7 @@ impl CardTracker {
             .filter(|c| c.matched_id.is_some())
             .all(|c| self.current.iter().any(|old| same(old, c)));
         // Diğer kartlar aynıysa bu turda okunamayan kart için önceki okuma geçerlidir.
-        if unchanged {
+        if unchanged && cards.len() == self.current.len() {
             for card in cards.iter_mut().filter(|c| c.matched_id.is_none()) {
                 if let Some(old) = self.current.iter().find(|o| o.slot_index == card.slot_index) {
                     *card = old.clone();
@@ -614,7 +614,7 @@ mod win {
                         Some(Change::Closed(picked)) => result.picked_id = picked,
                         None if missing => {
                             result.ok = false;
-                            result.error = Some("Ekranda kart bulunamadı. Üç kart da görünürken F9'a bas.".to_string());
+                            result.error = Some("Ekranda kart bulunamadı. Kartlar görünürken F9'a bas.".to_string());
                         }
                         None if manual => result.cards = shared.lock().unwrap().tracker.current.clone(),
                         None => continue,

@@ -106,6 +106,7 @@ pub fn parse_live_game_json(json: &Value) -> LiveGameSnapshot {
     }
 
     LiveGameSnapshot {
+        map_id: json.pointer("/gameData/mapNumber").and_then(Value::as_i64),
         connected: true,
         game_mode: GameMode::from_riot_mode(&raw_mode, None),
         raw_game_mode: raw_mode,

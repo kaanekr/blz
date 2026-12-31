@@ -5,7 +5,8 @@ import { StatKey, findItem } from "../data/itemCatalog";
 import { AugmentCatalogEntry, AugmentRecommendation, LiveGameSnapshot, ThreatProfile } from "../types/game";
 import { BuildProfile } from "./buildProfile";
 import { ItemContext, createItemContext, isFinished, scoreItem } from "./items";
-import { analyzeEnemyThreats } from "./threats";
+import { activePlayer, analyzeEnemyThreats, championOf, listEnemies } from "./threats";
+import { combatContext } from "./combatFit";
 
 const NEED_LABELS: Record<Need, string> = {
   attacks: "düz vuruş",
@@ -386,6 +387,20 @@ export function recommendAugments(
       const ctx = createItemContext(snapshot, alreadyPicked.filter((p) => p.id !== augment.id), threats, opgg);
       const { score, reasons } = scoreCard(augment, ctx);
       const final = Math.max(0, Math.min(100, Math.round(score)));
+      if (snapshot.gameMode === "aram_mayhem" && augment.mode === "aram") {
+        const { native, totals } = ctx.build;
+        const level = activePlayer(snapshot)?.level ?? 1;
+        const fit = combatContext({
+          champ: native, enemies: listEnemies(snapshot).map(p => championOf(p)), level,
+          attackSpeed: 0.75 * (1 + totals.as / 100), abilityHaste: totals.haste, bonusHp: totals.hp,
+          armor: 35 + level * 4 + totals.armor, mr: 30 + totals.mr, critChance: totals.crit,
+          owned: ctx.picked.map(a => a.id), items: ctx.inventory.map(i => i.id), minutes: snapshot.gameTime / 60,
+        })(augment.id, final);
+        if (fit && fit.score !== final) return {
+          augment, score: fit.score, grade: fit.score < 38 ? "D" as const : gradeOf(fit.score),
+          reasons: [fit.summary, ...fit.details, ...reasons].filter(Boolean),
+        };
+      }
       return {
         augment,
         score: final,

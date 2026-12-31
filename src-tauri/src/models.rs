@@ -111,6 +111,7 @@ pub struct LivePlayer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveGameSnapshot {
+    pub map_id: Option<i64>,
     pub connected: bool,
     pub game_mode: GameMode,
     pub raw_game_mode: String,
@@ -125,6 +126,7 @@ pub struct LiveGameSnapshot {
 impl Default for LiveGameSnapshot {
     fn default() -> Self {
         Self {
+            map_id: None,
             connected: false,
             game_mode: GameMode::Unknown,
             raw_game_mode: String::new(),
@@ -244,6 +246,7 @@ pub struct RiotLobbyScoutResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemSetPayload {
+    pub map_id: i64,
     pub title: String,
     pub champion_id: i64,
     pub item_ids: Vec<i64>,

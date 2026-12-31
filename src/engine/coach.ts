@@ -113,14 +113,14 @@ export function buildCoachRequest(
       ? [...cards].map(([code, { augment, score, reasons }]) => {
           const item = cardItem(augment);
           const effect = cleanEffect(item?.descTr || augment.descTr) || "etki metni yok";
-          return `${code} | ${augment.nameTr} | motor puanı ${score} (${reasons.join("; ")}) | etkisi: ${effect}`;
+          return `${code} | ${augment.nameTr} | motor puanı ${score} (${reasons[0] || ""}) | etkisi: ${effect}`;
         })
       : ["- şu an kart yok"]),
     "",
     `EŞYA SEÇENEKLERİ (E1-E${path.length} motorun alım sırası, kalanlar yedek):`,
     ...[...items].map(([code, rec]) => {
       const item = findItem(rec.itemId);
-      return `${code} | kalan ${rec.remainingCost} altın | motor puanı ${rec.score} (${rec.reasons.join("; ")}) | ${item ? itemLine(item) : rec.nameTr}`;
+      return `${code} | kalan ${rec.remainingCost} altın | motor puanı ${rec.score} (${rec.reasons[0] || ""}) | ${item ? itemLine(item) : rec.nameTr}`;
     }),
   ].join("\n");
 

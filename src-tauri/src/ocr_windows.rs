@@ -358,12 +358,7 @@ pub fn find_cards(segments: &[Segment], index: &CardIndex, need: usize) -> Vec<O
     let mut hits: Vec<OcrCardDetection> = Vec::new();
     let mut strays: Vec<f64> = Vec::new();
     for (i, seg) in segments.iter().enumerate() {
-        let Some(slot) = slot_of(seg.cx()) else {
-            if index.find(&seg.text).is_some() {
-                strays.push(seg.cy());
-            }
-            continue;
-        };
+        let slot = slot_of(seg.cx()).unwrap_or(usize::MAX);
         let mut text = seg.text.clone();
         let mut found = index.find(&text);
         // Uzun adlar iki satıra bölünür: hemen alttaki satırla birlikte de dene.
@@ -395,6 +390,30 @@ pub fn find_cards(segments: &[Segment], index: &CardIndex, need: usize) -> Vec<O
         }
     }
 
+    // Dörtlü dizilimde merkezler ekran ortasından ±0.5 ve ±1.5 kart aralığındadır.
+    // Mağaza satırlarını elemek için en az üç farklı başlık ve eşit aralık ara.
+    for edge in &hits {
+        let pitch = (edge.center_x - 0.5).abs() / 1.5;
+        if !(0.155..=0.26).contains(&pitch) { continue; }
+        let row: Vec<_> = hits.iter().filter(|h| (h.title_y - edge.title_y).abs() < 0.025).collect();
+        if !(need.max(3)..=4).contains(&row.len()) { continue; }
+        let mut cards = Vec::new();
+        for slot in 0..4 {
+            let center_x = 0.5 + (slot as f64 - 1.5) * pitch;
+            let mut card = row.iter().find(|h| (h.center_x - center_x).abs() < 0.022)
+                .map(|h| (**h).clone()).unwrap_or_else(|| OcrCardDetection {
+                    center_x, title_y: edge.title_y, ..Default::default()
+                });
+            card.slot_index = slot;
+            cards.push(card);
+        }
+        let ids: std::collections::HashSet<_> = cards.iter().filter_map(|c| c.matched_id).collect();
+        if ids.len() == row.len() { return cards; }
+    }
+    hits.retain(|h| {
+        if h.slot_index == usize::MAX { strays.push(h.title_y); return false; }
+        true
+    });
     // Başlıklar aynı satırdadır: en çok kartı toplayan satırı seç.
     let mut best: Vec<OcrCardDetection> = Vec::new();
     for anchor in &hits {
@@ -629,8 +648,9 @@ pub mod engine {
             let mut cards = find_cards(&self.read_region(band, BAND_X, band_y, scale)?, index, need);
 
             // Okunamayan kartı yakından ve yüksek kontrastla bir kez daha dene.
+            let half = if cards.len() == 4 { (cards[3].center_x - cards[0].center_x) * 0.15 } else { 0.105 };
             for card in cards.iter_mut().filter(|c| c.matched_id.is_none()) {
-                let x = (card.center_x - 0.105, card.center_x + 0.105);
+                let x = ((card.center_x - half).max(0.0), (card.center_x + half).min(1.0));
                 let y = (card.title_y - 0.03, card.title_y + 0.05);
                 let rel = |r: (f64, f64), b: (f64, f64)| ((r.0 - b.0) / (b.1 - b.0), (r.1 - b.0) / (b.1 - b.0));
                 let mut crop = band.crop(rel(x, BAND_X), rel(y, band_y));
@@ -753,6 +773,22 @@ mod tests {
         let ids: Vec<_> = cards.iter().map(|c| c.matched_id).collect();
         assert_eq!(ids, [Some(2), None, Some(5)]);
         assert_eq!(cards[1].raw_text, "???");
+    }
+
+    #[test]
+    fn four_cards_keep_physical_slots_even_with_one_missing_title() {
+        for p in [0.17, 0.20, 0.24] {
+            let mut row = ["Omega", "Yağlı Ekmek", "Mücevherli Eldiven", "Omega Vuruşu"]
+                .into_iter().enumerate().map(|(i, t)| seg(t, 0.5 + (i as f64 - 1.5) * p, 0.46)).collect::<Vec<_>>();
+            let cards = find_cards(&row, &index(), 2);
+            assert_eq!(cards.len(), 4);
+            assert_eq!(cards[3].matched_id, Some(4));
+            row.remove(1);
+            let cards = find_cards(&row, &index(), 2);
+            assert_eq!(cards[1].matched_id, None);
+            assert!((cards[1].center_x - (0.5 - p / 2.0)).abs() < 0.001);
+            assert_eq!(cards[3].slot_index, 3);
+        }
     }
 
     #[test]

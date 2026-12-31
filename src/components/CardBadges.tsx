@@ -10,7 +10,7 @@ interface CardBadgesProps {
 /** Oyundaki kartların hemen üstüne oturan şerit; tıklamalar oyuna geçer. */
 /** Komşu kart mesafesi; rozetler birbirinin üstüne taşmasın. */
 const badgeWidth = (cards: OcrCardDetection[]) =>
-  cards.length === 3 ? ((cards[2].centerX - cards[0].centerX) / 2) * 94 : 21;
+  cards.length < 2 ? 21 : Math.min(...cards.slice(1).map((c, i) => c.centerX - cards[i].centerX)) * 94;
 
 export const CardBadges: React.FC<CardBadgesProps> = ({ cards, recommendations }) => (
   <div className="relative h-full w-full overflow-hidden">
@@ -18,7 +18,6 @@ export const CardBadges: React.FC<CardBadgesProps> = ({ cards, recommendations }
       const rank = recommendations.findIndex((r) => r.augment.id === card.matchedId);
       const rec = recommendations[rank];
       const best = rank === 0;
-      const fit = rec?.reasons.find((r) => r !== rec.versus);
       return (
         <div
           key={card.slotIndex}
@@ -27,19 +26,17 @@ export const CardBadges: React.FC<CardBadgesProps> = ({ cards, recommendations }
         >
           {rec ? (
             <div
-              className={`flex max-w-full items-center gap-2.5 rounded-lg border bg-zinc-950/95 px-3 py-2 ${
+              className={`flex max-w-full items-center rounded-lg border bg-zinc-950/95 ${cards.length === 4 ? "gap-1 px-1 py-1" : "gap-2.5 px-3 py-2"} ${
                 best ? "border-amber-400" : "border-zinc-700"
               }`}
             >
               <span className={`shrink-0 rounded border px-2 py-0.5 text-lg font-bold ${GRADE_STYLE[rec.grade]}`}>
-                {rec.grade}
+                {rec.score}
               </span>
               <div className="min-w-0">
-                <div className={`truncate text-sm font-semibold ${best ? "text-amber-200" : "text-zinc-200"}`}>
-                  {rank + 1}. sıra: {rec.augment.nameTr}
+                <div className={`text-[clamp(11px,1vw,14px)] leading-tight font-semibold [overflow-wrap:anywhere] ${best ? "text-amber-200" : "text-zinc-200"}`}>
+                  #{rank + 1} · {rec.augment.nameTr}
                 </div>
-                {fit && <div className="truncate text-xs leading-snug text-zinc-300">{fit}</div>}
-                {rec.versus && <div className="line-clamp-2 text-xs leading-snug text-rose-200">{rec.versus}</div>}
               </div>
             </div>
           ) : (

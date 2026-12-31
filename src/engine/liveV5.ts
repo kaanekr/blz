@@ -3,11 +3,15 @@ import { recommendAugments } from "./augments";
 import { activePlayer, championOf, listEnemies } from "./threats";
 import { lookupChampion } from "../data/championProfiles";
 import { findItem } from "../data/itemCatalog";
+import { manualPath } from "./buildStyles";
 import type { AugmentCatalogEntry, AugmentRecommendation, LiveGameSnapshot } from "../types/game";
 
 export type BoundSlots = Record<number, "Q" | "W" | "E" | "R">;
 interface V5Card { id: number; apiName?: string; nameTr: string; nameEn: string }
-interface V5Result { id: number; score: number; grade: string; summary?: string; mathLines?: string[]; eligible?: boolean }
+interface V5Result {
+  id: number; score: number; grade: string; summary?: string; mathLines?: string[]; eligible?: boolean;
+  descTr?: string; workingAbilities?: string[];
+}
 interface V5Engine {
   getChampion(key: string): { key: string } | null;
   getChampPlaystyles(key: string): { path: string; roleType?: string }[];
@@ -57,7 +61,7 @@ export function recommendLiveV5(
   const [offered, snapshot, picked, catalog, threats, opgg, boundSlots = {}, pathOverride] = args;
   const original = () => recommendAugments(offered, snapshot, picked, catalog, threats, opgg);
   const markFallback = (r: AugmentRecommendation): AugmentRecommendation => ({ ...r,
-    reasons: ["Önceki motor · V5 bu kart veya canlı bağlam için kullanılamadı", ...r.reasons].slice(0, 4) });
+    reasons: [...r.reasons, "Bu puan yedek öneri motoruyla hesaplandı."] });
   const legacy = () => original().map(markFallback);
   if (snapshot.gameMode !== "aram_mayhem") return original();
   if (!snapshot.players.length) return legacy();
@@ -71,12 +75,11 @@ export function recommendLiveV5(
     const offers = [...new Set(offered)].filter((id) => ids.has(id));
     if (!offers.length) return legacy();
     const paths = v5.getChampPlaystyles(champ);
-    const styles: Record<string, string> = { ap: "Full AP", tank: "Full Tank", support: "Aşırı İyileştirme / Destek", crit: "Full AD", on_hit: "Full AD", lethality: "Full AD", bruiser: "Full AD" };
-    const wanted = pathOverride || styles[snapshot.buildStyle ?? "auto"] || observedPath(snapshot, player);
-    const path = paths.find((p) => p.path === wanted)?.path ?? paths.find((p) => p.roleType === "Oncelikli")?.path ?? paths[0]?.path;
+    const path = manualPath(snapshot.buildStyle, championOf(player)) ?? (pathOverride || observedPath(snapshot, player))
+      ?? paths.find((p) => p.roleType === "Oncelikli")?.path ?? paths[0]?.path;
     if (!path) return legacy();
     const enemies = listEnemies(snapshot);
-    const ranked = v5.rank({ champ, path, level: player.level, minutes: snapshot.gameTime / 60,
+    const ranked = v5.rank({ champ, path, buildStyle: snapshot.buildStyle, level: player.level, minutes: snapshot.gameTime / 60, gold: snapshot.currentGold,
       items: player.items.map((i) => i.itemId), ownedAugments: picked.filter((p) => matches(p, v5)).map((p) => p.id),
       boundSlots, offers, enemies: enemies.map((p) => championKey(championOf(p).key, v5) ?? ""),
       enemyBuilds: enemies.map((p) => observedPath(snapshot, p) ?? "Bilinmiyor") });
@@ -85,10 +88,23 @@ export function recommendLiveV5(
     return original().map((old): AugmentRecommendation => {
       const r = ids.has(old.augment.id) ? byId.get(old.augment.id) : undefined;
       if (!r) return markFallback(old);
-      if (r.eligible === false) return { augment: old.augment, score: 0, grade: "D", reasons: [`V5 · Uyumsuz: ${r.summary || "Bu şampiyon veya yetenek yuvasıyla çalışmaz"}`] };
+      const slot = boundSlots[r.id];
+      const descTr = (r.descTr || old.augment.descTr).replaceAll("[Bağlı Yetenek]", slot || "Bağlı yetenek");
+      const augment = { ...old.augment, descTr };
+      if (r.eligible === false) return { augment, score: 0, grade: "D", reasons: [`V5 · ${r.summary || "Bu şampiyon veya yetenek yuvasıyla çalışmaz"}`] };
       const score = Math.max(0, Math.min(100, r.score));
       const grade = (["S+", "S", "A", "B", "C", "D"].includes(r.grade) ? r.grade : "C") as AugmentRecommendation["grade"];
-      return { augment: old.augment, score, grade, reasons: [`V5 · ${r.summary || "Canlı maç değerlendirmesi"}`, ...(r.mathLines ?? [])].filter((x): x is string => !!x).slice(0, 4) };
+      const unbound = augment.spellBound === "spell" && !slot;
+      const abilities = r.workingAbilities?.filter(a => a !== "Genel Kit / Normal Saldırı");
+      const summary = r.summary || "Canlı maç değerlendirmesi";
+      const reasons = [`V5 · ${unbound ? "Puan tahmini. Karttaki Q, W, E veya R'yi seç." : summary}`];
+      if (unbound) reasons.push(summary);
+      else if (abilities?.length) reasons.push(`İlgili yetenekler · ${abilities.join(", ")}`);
+      for (const line of r.mathLines ?? []) {
+        if (!line || line === "AramHex verisinde yok.") continue;
+        reasons.push(line.replace("Rakip savunması bilinmiyor; sv ", "Direnç tahmini, seviye "));
+      }
+      return { augment, score, grade, reasons: [...new Set(reasons)] };
     }).sort((a, b) => b.score - a.score);
   } catch { return legacy(); }
 }

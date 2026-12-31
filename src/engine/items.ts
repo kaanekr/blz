@@ -116,7 +116,7 @@ function statFit(item: CatalogItem, ctx: ItemContext) {
   };
 }
 
-export const isFinished = (i: CatalogItem) => i.kind === "legendary" || i.kind === "prismatic";
+export const isFinished = (i: CatalogItem) => i.kind === "legendary" || i.kind === "prismatic" || i.baseId === 3040;
 const legendaryCount = (ctx: ItemContext) =>
   ctx.inventory.filter(isFinished).length;
 
@@ -212,6 +212,12 @@ function synergy(item: CatalogItem, ctx: ItemContext): { value: number; reasons:
   const useful = (key: StatKey) =>
     ctx.build.weights[key] > 0.3 && (item.stats[key] ?? 0) * STAT_GOLD[key] >= totalGold * 0.2;
   for (const entry of ctx.picked) {
+    if (entry.apiName === "NoManaNoProblem" && item.stats.mana && item.stats.ap && ctx.build.weights.ap > ctx.build.weights.ad) {
+      const bonusAp = item.stats.mana / 10;
+      value += Math.min(10, bonusAp * 0.125);
+      by.unshift(item.baseId === 3003 ? `Başmelek +${bonusAp} YG → Seraph +100 YG` : `${entry.nameTr} (+${bonusAp} YG)`);
+      continue;
+    }
     const profile = augmentProfile(entry);
     if (profile.itemIds.includes(item.baseId)) {
       value += 20;
@@ -259,6 +265,9 @@ export function scoreItem(item: CatalogItem, ctx: ItemContext): ItemScore {
 
   const legendaries = legendaryCount(ctx);
   let buildBonus = 0;
+  if (build.weights.ap > build.weights.ad && build.weights.ap >= 0.75) {
+    buildBonus += apItemFit(item, ctx, reasons);
+  }
   if (item.stats.lethality) {
     // Sabit delme, zırh yığan rakibe karşı erir.
     buildBonus -= pressure(ctx.threats.scores.armorStack, 20, 65) * 10;
@@ -282,15 +291,30 @@ export function scoreItem(item: CatalogItem, ctx: ItemContext): ItemScore {
     reasons.push(`Mevcut %${build.totals.crit} kritik şansını güçlendirir`);
   }
   // Yüzde delme ilk eşya olarak zayıf, ilerleyen eşyalarda güçlüdür.
-  if (item.stats.armorPen || item.stats.magicPenPct) buildBonus += legendaries >= 2 ? 4 : legendaries === 0 ? -8 : 0;
+  if (item.stats.armorPen || item.stats.magicPenPct) {
+    const earlyMr = item.stats.magicPenPct && ctx.threats.scores.mrStack >= 35;
+    if (legendaries >= 2) buildBonus += 4;
+    else if (!legendaries && !earlyMr) buildBonus -= 8;
+  }
   // Yığılan eşyalar erken alınmalı.
-  if (item.groups.includes("manaflow") || [3084, 6657].includes(item.baseId)) buildBonus += legendaries === 0 ? 4 : -5;
+  if (item.baseId === 3003 && build.weights.ap > build.weights.ad && ctx.picked.some(a => a.apiName === "NoManaNoProblem")) {
+    // Dönüşümde gelen ilave mana, yük biriktirme süresi nedeniyle indirimli.
+    const extraMana = (findItem(3040)?.stats.mana ?? 0) - (item.stats.mana ?? 0);
+    buildBonus += Math.max(0, extraMana / 10) * 0.06;
+  } else if (item.groups.includes("manaflow") || [3084, 6657].includes(item.baseId)) buildBonus += legendaries === 0 ? 4 : -5;
   if (!build.champ.ranged && [3085, 3094, 2523].includes(item.baseId)) buildBonus -= 30;
   if (build.champ.ranged && (item.groups.includes("hydra") || [3084, 3053].includes(item.baseId))) buildBonus -= 10;
 
   const counterReasons = hits.slice(0, 2).map((hit) => hit.reason);
   // En ağır basan gerekçe başa gelir; overlay yalnızca ilkini gösterir.
-  reasons.unshift(...(counter > aug.value ? [...counterReasons, ...aug.reasons] : [...aug.reasons, ...counterReasons]));
+  if (counter > aug.value) {
+    reasons.unshift(...counterReasons);
+    reasons.push(...aug.reasons);
+  } else if (buildBonus > aug.value && reasons.length) {
+    reasons.push(...aug.reasons, ...counterReasons);
+  } else {
+    reasons.unshift(...aug.reasons, ...counterReasons);
+  }
   const real = popularity(item, ctx);
   if (real.reason) reasons.push(real.reason);
   const learned = learnedItemEffect(ctx.snapshot.learned, ctx.snapshot.gameMode, build.champ, item.baseId);
@@ -308,8 +332,47 @@ export function scoreItem(item: CatalogItem, ctx: ItemContext): ItemScore {
   };
 }
 
+// Aynı alışveriş sırasındaki önceki öneriler de mana ihtiyacını karşılayabilir.
+function apItemFit(item: CatalogItem, ctx: ItemContext, reasons: string[]): number {
+  const { champ, passives } = ctx.build;
+  const { fragile, enemyCount, scores } = ctx.threats;
+  const has = (trait: string) => champ.traits.includes(trait);
+  const sustained = has("dot") && (has("anti_tank") || !has("burst"));
+  const exposed = fragile.length >= 4 && fragile.length / enemyCount >= 0.8 && scores.mrStack < 25;
+  const manaNeeded = champ.usesMana && !ctx.inventory.some(i => isFinished(i) && i.stats.mana);
+  switch (item.baseId) {
+    case 6653:
+      if (sustained) reasons.push(`${champ.name} sürekli hasarla Liandry yanmasını yeniler`);
+      return (sustained ? 21 : has("dot") ? 8 : 0) + 10 * pressure(scores.tankHp, 15, 50);
+    case 3135:
+      if (scores.mrStack >= 25) reasons.push("Yüzde büyü nüfuzu yüksek büyü direncine karşı etkili");
+      return 13 * pressure(scores.mrStack, 12, 45) + 5 * pressure(scores.tankHp, 25, 65);
+    case 3118:
+      if (passives.ult_haste < 1) return -5;
+      reasons.push(`${champ.name} için daha sık ulti ve ulti hasarı`);
+      return 15;
+    case 6655: {
+      if (!champ.usesMana || sustained) return -8;
+      const need = manaNeeded && (has("mana_hungry") || has("poke"));
+      if (need) reasons.push(`${champ.name} için mana ve uzaktan yetenek hasarı`);
+      const paired = ctx.inventory.some(i => i.baseId === 4646);
+      return (need ? (has("mana_hungry") ? 19 : 13) : 0) + (exposed ? 5 : paired ? -12 : 0);
+    }
+    case 4646: {
+      const paired = ctx.inventory.some(i => i.baseId === 6655);
+      if (paired && !exposed) return -14;
+      if (!has("burst") && !has("poke")) return 0;
+      if (exposed) reasons.push(`${fragile.length} kırılgan rakibe karşı ani hasar`);
+      return exposed ? 17 : fragile.length >= 3 ? 6 : 0;
+    }
+    default:
+      return 0;
+  }
+}
+
 /** Şampiyonun kullanamayacağı nitelik ağırlıklı eşyaları eler (AD suikastçıya Çelikyürek vb.). */
 function isUsable(item: CatalogItem, ctx: ItemContext): boolean {
+  if (item.groups.includes("manaflow") && ctx.build.owned.some((i) => i.baseId === 3040)) return false;
   if (item.groups.includes("manaflow") && !ctx.build.champ.usesMana) return false;
   if (item.kind === "boots") return true;
   const linked = ctx.picked.some((p) => augmentProfile(p).itemIds.includes(item.baseId));

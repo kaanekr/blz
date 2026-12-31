@@ -21,11 +21,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [agyModels, setAgyModels] = useState<string[]>([
-    "gemini-4-carbon-low",
-    "gemini-4-carbon-medium",
-    "gemini-4-neon-low",
-    "gemini-4-neon-medium",
-    "claude-sonnet-5-5-low",
+    "gemini-4-hydrogen-low",
+    "gemini-helium-low",
   ]);
 
   useEffect(() => {
@@ -117,7 +114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 const provider = e.target.value as LlmSettings["provider"];
                 const defaultModel =
                   provider === "agy"
-                    ? "gemini-4-carbon-low"
+                    ? "gemini-4-hydrogen-low"
                     : provider === "gemini"
                       ? "gemini-2.5-flash"
                       : provider === "ollama"

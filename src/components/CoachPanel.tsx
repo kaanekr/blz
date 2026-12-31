@@ -10,6 +10,7 @@ interface CoachPanelProps {
   loading: boolean;
   advice: CoachAdvice | null;
   error: string;
+  instant: string;
   onAsk: () => void;
   onOpenSettings: () => void;
 }
@@ -33,6 +34,7 @@ export const CoachPanel: React.FC<CoachPanelProps> = ({
   loading,
   advice,
   error,
+  instant,
   onAsk,
   onOpenSettings,
 }) => (
@@ -52,7 +54,8 @@ export const CoachPanel: React.FC<CoachPanelProps> = ({
       </button>
     </div>
 
-    {error && <p className="mt-2 text-xs leading-relaxed text-red-300">{error}</p>}
+    {instant && <p className="mt-2 text-xs text-emerald-300">Güncel yerel öneri · {instant}</p>}
+    {error && <p className="mt-2 text-xs leading-relaxed text-amber-300">{error}</p>}
 
     {advice ? (
       <div className="mt-3 space-y-3 text-xs leading-relaxed text-zinc-300">

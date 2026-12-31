@@ -62,7 +62,8 @@ pub async fn list_agy_models() -> Vec<String> {
     for line in text.lines() {
         let first = line.split_whitespace().next().unwrap_or("").trim();
         if !first.is_empty()
-            && !first.starts_with("Fetching")
+            && !first.starts_with('-')
+            && first.starts_with(|c: char| c.is_ascii_lowercase())
             && (first.contains('-') || first.contains('/'))
         {
             models.push(first.to_string());
@@ -77,17 +78,14 @@ pub async fn list_agy_models() -> Vec<String> {
 
 fn default_agy_models() -> Vec<String> {
     vec![
-        "gemini-4-carbon-low".to_string(),
-        "gemini-4-carbon-medium".to_string(),
-        "gemini-4-neon-low".to_string(),
-        "gemini-4-neon-medium".to_string(),
-        "claude-sonnet-5-5-low".to_string(),
+        "gemini-4-hydrogen-low".to_string(),
+        "gemini-helium-low".to_string(),
     ]
 }
 
 async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
     let selected_model = if model.trim().is_empty() {
-        "gemini-4-carbon-low"
+        "gemini-4-hydrogen-low"
     } else {
         model.trim()
     };
@@ -101,6 +99,7 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
         "--output-format",
         "json",
         "--disable-slash-commands",
+        "--print-timeout", "40s",
         // Salt okunur: maçta araç gezintisi değil cevap gerekir.
         "--mode",
         "plan",
@@ -111,7 +110,7 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let timed = tokio::time::timeout(Duration::from_secs(90), cmd.output()).await;
+    let timed = tokio::time::timeout(Duration::from_secs(45), cmd.output()).await;
     let output = match timed {
         Ok(Ok(o)) => o,
         Ok(Err(e)) => {
@@ -125,7 +124,7 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
             return LlmAdviceResponse {
                 ok: false,
                 advice: String::new(),
-                error: Some("AGY Bridge zaman asimina ugradi (90 sn).".to_string()),
+                error: Some("Koç 45 saniyede yanıt vermedi. Yerel öneriler geçerli.".to_string()),
             };
         }
     };

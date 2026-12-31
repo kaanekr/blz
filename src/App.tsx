@@ -23,7 +23,7 @@ import { loadBuildStyle, saveBuildStyle, styleOptions } from "./engine/buildStyl
 import { AbilitySlot, BoundSlotMap, reconcileBoundSlots, setManualBoundSlot } from "./engine/boundSlotState";
 import { extractChampionAbilities, AbilityDictionary } from "./services/abilityBridge";
 import abilityDictionary from "./data/abilityDictionary.json";
-import { recommendLiveV5, liveV5Paths } from "./engine/liveV5";
+import { recommendLiveV5 } from "./engine/liveV5";
 import { rateItem, usesOpgg } from "./engine/items";
 import { Decision, advance, buyItem, dealCards, removeItem, startSimulation, whyNotBuy } from "./engine/simulation";
 import { CatalogItem, GAME_DATA_VERSION, findItem } from "./data/itemCatalog";
@@ -76,7 +76,7 @@ const DEFAULT_LLM_SETTINGS: LlmSettings = {
   enabled: true,
   provider: "agy",
   apiKey: "",
-  model: "gemini-4-carbon-low",
+  model: "gemini-4-hydrogen-low",
   baseUrl: "",
 };
 
@@ -133,7 +133,6 @@ export default function App() {
   const training = useTraining();
 
   const [boundSlots, setBoundSlots] = useState<BoundSlotMap>({});
-  const [v5Path, setV5Path] = useState("");
   const [offeredIds, setOfferedIds] = useState<number[]>([]);
   const [pickedIds, setPickedIds] = useState<number[]>([]);
   // Boşsa tüm rakipler; doluysa yalnızca seçilen rakiplere göre öneri yapılır.
@@ -153,11 +152,14 @@ export default function App() {
   const [lastScan, setLastScan] = useState<OcrScanResult | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [llmSettings, setLlmSettings] = useState<LlmSettings>(() =>
-    loadJsonStorage("blz_llm_settings", DEFAULT_LLM_SETTINGS)
-  );
+  const [llmSettings, setLlmSettings] = useState<LlmSettings>(() => {
+    const saved = loadJsonStorage("blz_llm_settings", DEFAULT_LLM_SETTINGS);
+    return saved.provider === "agy" && saved.model === "gemini-4-carbon-low"
+      ? {...saved, model: DEFAULT_LLM_SETTINGS.model} : saved;
+  });
   const [riotSettings, setRiotSettings] = useState<RiotApiSettings>(() =>
     loadJsonStorage("blz_riot_settings", DEFAULT_RIOT_SETTINGS)
   );
@@ -177,18 +179,17 @@ export default function App() {
     setFocusIds(next.focusIds);
     setBuildStyle(next.buildStyle);
     setBoundSlots(next.boundSlots ?? {});
-    setV5Path(next.v5Path ?? "");
   }, []);
 
   /** Kullanıcı eylemleri buradan geçer: yerel durumu günceller ve diğer pencereye iletir. */
   const updateSelection = useCallback(
     (patch: Partial<SelectionState>) => {
-      const next = { offeredIds, pickedIds, focusIds, buildStyle, boundSlots, v5Path, ...patch };
+      const next = { offeredIds, pickedIds, focusIds, buildStyle, boundSlots, ...patch };
       applySelection(next);
       // Simülasyon seçimleri canlı maçı izleyen diğer pencereye sızmasın.
       if (!useSimulation) broadcastSelection(next);
     },
-    [offeredIds, pickedIds, focusIds, buildStyle, boundSlots, v5Path, applySelection, useSimulation]
+    [offeredIds, pickedIds, focusIds, buildStyle, boundSlots, applySelection, useSimulation]
   );
 
   useEffect(() => {
@@ -215,7 +216,6 @@ export default function App() {
     setSimMessage("");
     lastMatch.current = null;
     setBoundSlots({});
-    setV5Path("");
   }, [currentScenario, useSimulation]);
 
   // Yeni maç (şampiyon değişti ya da süre geri sardı): önceki maçın eklentileri silinir.
@@ -228,7 +228,6 @@ export default function App() {
       setPickedIds([]);
       setFocusIds([]);
       setBoundSlots({});
-      setV5Path("");
       setCardsOpen(false);
       setLastScan(null);
     }
@@ -315,7 +314,7 @@ export default function App() {
     updateSelection({ buildStyle: style });
   };
   const handleNextStyle = () => {
-    const fitting = styleOptions(build.native).filter((o) => o.fits || o.id === buildStyle);
+    const fitting = styleOptions(build.native);
     const at = fitting.findIndex((o) => o.id === buildStyle);
     handleChangeStyle(fitting[(at + 1) % fitting.length].id);
   };
@@ -344,17 +343,16 @@ export default function App() {
     () => recommendSituationalItems(activeSnapshot, pickedAugments, threats, opgg),
     [activeSnapshot, pickedAugments, threats, opgg]
   );
-  const v5Paths = useMemo(() => liveV5Paths(activeSnapshot.activeChampion), [activeSnapshot.activeChampion]);
+  const cardCount = activeSnapshot.activeChampion.toLowerCase() === "jhin" && activeSnapshot.gameMode === "aram_mayhem" ? 4 : 3;
   useEffect(() => {
     setBoundSlots({});
-    setV5Path("");
     const { championKey, abilities } = extractChampionAbilities(activeSnapshot.activeChampion, abilityDictionary as AbilityDictionary);
     if (view === "main" && !useSimulation) void setOverlayAbilities(championKey, abilities).catch(() => {});
   }, [activeSnapshot.activeChampion, useSimulation, view]);
   const boundByAugment = useMemo(() => Object.fromEntries(Object.values(boundSlots).filter((entry) => entry.slot).map((entry) => [entry.augmentId, entry.slot])) as Record<number, AbilitySlot>, [boundSlots]);
   const augmentRecs = useMemo(
-    () => recommendLiveV5(offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment, v5Path || undefined),
-    [offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment, v5Path]
+    () => recommendLiveV5(offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment),
+    [offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment]
   );
 
   // Arka plandaki taramayı yalnızca ana pencere ayarlar.
@@ -422,7 +420,7 @@ export default function App() {
 
   const handleSetOfferedSlot = (slotIndex: number, augmentId: number | null) => {
     const next = [...offeredIds];
-    while (next.length < 3) next.push(0);
+    while (next.length < cardCount) next.push(0);
     next[slotIndex] = augmentId ?? 0;
     const nextBound = { ...boundSlots };
     delete nextBound[slotIndex];
@@ -445,7 +443,7 @@ export default function App() {
     setSimSnapshot(startSimulation(mode, champion, rivals));
     setDecisions([]);
     setSimMessage("");
-    updateSelection({ offeredIds: [], pickedIds: [], focusIds: [], boundSlots: {}, v5Path: "" });
+    updateSelection({ offeredIds: [], pickedIds: [], focusIds: [], boundSlots: {} });
   };
 
   const handleSimulatedBuy = (item: CatalogItem | undefined) => {
@@ -470,15 +468,23 @@ export default function App() {
   };
 
   const handleExportItemSet = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportMsg(null);
     try {
+      const mode = activeSnapshot.gameMode;
+      const map = activeSnapshot.mapId || (mode === "classic" ? 11 : mode === "arena" ? 30 :
+        mode === "aram" || mode === "aram_mayhem" ? 12 : 0);
       const msg = await exportItemSet(
         `BLZ - ${build.champ.name}${buildStyle === "auto" ? "" : ` ${build.direction}`}`,
         build.champ.id,
-        itemRecs.slice(0, 6).map((i) => i.itemId)
+        [...new Set(itemRecs.map(i => i.itemId))].slice(0,6), map
       );
       setExportMsg(msg);
     } catch (err) {
       setExportMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -554,8 +560,8 @@ export default function App() {
     }
   };
 
-  // Kartlar, eşyalar ya da rakip odağı değişince eski tavsiye geçersizdir;
-  // yolda olan cevap da bilet numarası tutmadığı için atılır.
+  // Aynı maçta gelen cevabı silme. Değişen durum için uyarı göster.
+  const [askedKey, setAskedKey] = useState("");
   const coachKey = JSON.stringify([
     build.champ.id,
     build.owned.map((i) => i.id),
@@ -563,17 +569,23 @@ export default function App() {
     pickedIds,
     focusIds,
     buildStyle,
-    enemies.map((p) => p.riotId),
+    enemies.map((p) => p.riotId).sort(),
   ]);
+  const coachMatch = JSON.stringify([useSimulation, activeSnapshot.activeChampion, enemies.map(p=>p.riotId).sort()]);
+  const coachMatchRef = useRef("");
   useEffect(() => {
+    if (!activeSnapshot.activeChampion || !enemies.length || coachMatchRef.current === coachMatch) return;
+    coachMatchRef.current = coachMatch;
     coachTicket.current += 1;
     setCoachAdvice(null);
     setCoachError("");
     setLlmLoading(false);
-  }, [coachKey]);
+    setAskedKey("");
+  }, [coachMatch, activeSnapshot.activeChampion, enemies.length]);
 
   const handleAskLlm = async () => {
     const ticket = ++coachTicket.current;
+    setAskedKey(coachKey);
     setLlmLoading(true);
     setCoachAdvice(null);
     setCoachError("");
@@ -622,6 +634,7 @@ export default function App() {
         threats={threats}
         items={itemRecs}
         augments={augmentRecs}
+        offeredIds={offeredIds}
         direction={build.direction}
         onNextStyle={handleNextStyle}
         pickedAugments={pickedAugments}
@@ -781,7 +794,7 @@ export default function App() {
                 setSimSnapshot(advance({ ...simSnapshot, learned: training.model }, seconds));
               }}
               onDeal={() => {
-                const cards = dealCards(modeCatalog, pickedIds);
+                const cards = dealCards(modeCatalog, pickedIds, Math.random, cardCount);
                 setSimMessage(cards.length === 0 ? "Bu modda eklenti yok." : "");
                 updateSelection({ offeredIds: cards });
               }}
@@ -802,16 +815,16 @@ export default function App() {
             onClearFocus={() => updateSelection({ focusIds: [] })}
           />
 
-          {activeSnapshot.gameMode === "aram_mayhem" && v5Paths.length > 0 && (
+          {activeSnapshot.gameMode === "aram_mayhem" && (
             <label className="flex items-center gap-2 text-xs text-zinc-400">
               Şamata oyun yolu
-              <select value={v5Path} onChange={(event) => updateSelection({ v5Path: event.target.value })} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200">
-                <option value="">Otomatik</option>
-                {v5Paths.map((path) => <option key={path} value={path}>{path}</option>)}
+              <select value={buildStyle} onChange={(event) => handleChangeStyle(event.target.value as BuildStyle)} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200">
+                {styleOptions(build.native).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
             </label>
           )}
           <AugmentAdvisor
+            cardCount={Math.max(cardCount, offeredIds.length)}
             boundSlots={boundSlots}
             onSelectBoundSlot={handleSelectBoundSlot}
             catalog={modeCatalog}
@@ -845,7 +858,8 @@ export default function App() {
             hasMatch={enemies.length > 0}
             loading={llmLoading}
             advice={coachAdvice}
-            error={coachError}
+            error={coachError || (askedKey && askedKey !== coachKey ? "Durum değişti. Koç yanıtı soruyu sorduğun ana ait." : "")}
+            instant={Boolean(askedKey && !coachAdvice) ? [augmentRecs[0]?.augment.nameTr, itemRecs[0]?.nameTr].filter(Boolean).join(" · ") : ""}
             onAsk={handleAskLlm}
             onOpenSettings={() => setSettingsOpen(true)}
           />
@@ -862,6 +876,7 @@ export default function App() {
             dataStatus={opggStatus}
             currentGold={activeSnapshot.currentGold}
             exportMessage={exportMsg}
+            exporting={exporting}
             onExportToLcu={handleExportItemSet}
             onBuy={useSimulation ? (id) => handleSimulatedBuy(findItem(id)) : undefined}
           />

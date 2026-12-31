@@ -18,6 +18,13 @@ const isAp = (c: ChampionMeta) => c.damage === "AP" || (c.damage === "Tank" && c
 const usesAd = (c: ChampionMeta) => c.damage === "Hybrid" || !isAp(c);
 
 export const BUILD_STYLES: Record<Exclude<BuildStyle, "auto">, StyleRule> = {
+  ad: {
+    label: "AD",
+    role: "skirmisher",
+    damage: () => "AD",
+    weights: { ad: 1, haste: 0.65, as: 0.5 },
+    fits: usesAd,
+  },
   crit: {
     label: "Kritik",
     role: "marksman",
@@ -72,12 +79,19 @@ export interface StyleOption {
   fits: boolean;
 }
 
-/** Önce şampiyona yakışanlar. Destek yalnızca takım arkadaşına etkisi olanlarda gösterilir. */
+/** Yatkınlık sıralamayı belirler, oyuncunun seçimini kısıtlamaz. */
 export function styleOptions(champ: ChampionMeta): StyleOption[] {
   const options = Object.entries(BUILD_STYLES)
-    .map(([id, rule]) => ({ id: id as BuildStyle, label: rule.label, fits: rule.fits(champ) }))
-    .filter((o) => o.fits || o.id !== "support");
+    .map(([id, rule]) => ({ id: id as BuildStyle, label: rule.label, fits: rule.fits(champ) }));
   return [{ id: "auto", label: "Otomatik", fits: true }, ...options.sort((a, b) => Number(b.fits) - Number(a.fits))];
+}
+
+/** Eşya profiliyle aynı hasar yönü. Alt tür yalnız ilgili nitelikleri değiştirir. */
+export function manualPath(style: BuildStyle | undefined, champ: ChampionMeta) {
+  if (!style || style === "auto") return undefined;
+  if (style === "support") return "Aşırı İyileştirme / Destek";
+  if (style === "tank") return "Full Tank";
+  return BUILD_STYLES[style].damage(champ) === "AP" ? "Full AP" : "Full AD";
 }
 
 const key = (championId: number) => `blz_build_${championId}`;

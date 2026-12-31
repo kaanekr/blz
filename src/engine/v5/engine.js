@@ -88,11 +88,14 @@ import { findItem as catalogLookup } from "../../data/itemCatalog";
       if (exact) return exact;
     }
     const primary = list.find((p) => p.roleType === "Oncelikli") || list[0];
-    if (primary) return primary;
+    // A valid explicit route is allowed even without a curated profile.
+    // Use neutral estimates rather than another route's combat ratings.
+    const explicit = ["Full AP", "Full AD", "Full Tank", "Aşırı İyileştirme / Destek"].includes(normReq);
+    if (!explicit && primary) return primary;
     return {
       id: champKey + "__default",
       champKey,
-      path: normReq || "Full AD",
+      path: explicit ? normReq : "Full AD",
       roleType: "Oncelikli",
       difficulty: "Orta",
       burst: "Orta",
@@ -210,6 +213,8 @@ import { findItem as catalogLookup } from "../../data/itemCatalog";
     let moveSpeedFlat = 340 + (itemCount > 0 ? 35 : 0);
 
     // Owned augment stat conversions (real causal chain!)
+    const convertedPen = ownedSet.has(3063) ? bonusHp * 0.05 + 10 + 15 * (level - 1) / 17 : 0;
+    if (ownedSet.has(3063)) bonusHp = 0;
     if (ownedSet.has(3059) && champ.usesMana && effItemMana > 0) {
       ap += effItemMana * 0.10;
     }
@@ -265,7 +270,7 @@ import { findItem as catalogLookup } from "../../data/itemCatalog";
       critDamage: 1.75,
       attackSpeed,
       abilityHaste,
-      lethality: itemLethality,
+      lethality: itemLethality + Number(bs.lethality || 0) + convertedPen,
       magicPen: itemMagicPen,
       healShieldPower: itemHealPower,
       itemMana: effItemMana,
