@@ -274,12 +274,37 @@ fn merge_item_set(mut existing: Value, new_set: Value) -> Result<Value, String> 
         .get_mut("itemSets")
         .and_then(|v| v.as_array_mut())
         .ok_or_else(|| "Mevcut item setleri beklenen biçimde değil.".to_string())?;
-    sets.retain(|set| set.get("title") != new_set.get("title"));
-    sets.push(new_set);
+    let matches = |s: &Value| s["title"] == new_set["title"]
+        && s["associatedChampions"] == new_set["associatedChampions"]
+        && (s["associatedMaps"] == new_set["associatedMaps"]
+            || s["associatedMaps"].as_array().is_some_and(Vec::is_empty))
+        && s.pointer("/blocks/0/type") == new_set.pointer("/blocks/0/type");
+    if let Some(index) = sets.iter().position(matches) {
+        let old = &mut sets[index];
+        for (key,value) in new_set.as_object().ok_or("Geçersiz set")? {
+            if matches!(key.as_str(), "preferredItemSlots" | "sortrank") && old.get(key).is_some() {continue;}
+            old[key] = value.clone();
+        }
+    } else {
+        sets.push(new_set);
+    }
     Ok(existing)
 }
 
+fn contains_export(data: &Value, expected: &Value) -> bool {
+    data["itemSets"].as_array().is_some_and(|sets| sets.iter().any(|s|
+        s["title"] == expected["title"] && s["associatedChampions"] == expected["associatedChampions"]
+        && s["associatedMaps"] == expected["associatedMaps"]
+        && s.pointer("/blocks/0/items") == expected.pointer("/blocks/0/items")))
+}
+
 pub async fn push_item_set_to_lcu(payload: ItemSetPayload) -> Result<String, String> {
+    if payload.champion_id <= 0 || payload.map_id <= 0 || payload.item_ids.is_empty()
+        || payload.item_ids.iter().any(|id| *id <= 0) {
+        return Err("Şampiyon, harita veya eşya listesi eksik. Set değiştirilmedi.".into());
+    }
+    static EXPORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = EXPORT.try_lock().map_err(|_| "Aktarım devam ediyor.")?;
     let creds = discover_lcu_credentials()
         .ok_or_else(|| "League Client açık değil, item seti gönderilemedi.".to_string())?;
     let client = build_lcu_client().map_err(|e| e.to_string())?;
@@ -315,8 +340,10 @@ pub async fn push_item_set_to_lcu(payload: ItemSetPayload) -> Result<String, Str
         "map": "any",
         "mode": "any",
         "associatedChampions": if payload.champion_id > 0 { vec![payload.champion_id] } else { vec![] },
-        "associatedMaps": [],
+        "associatedMaps": [payload.map_id],
+        "preferredItemSlots": [], "sortrank": 0, "startedFrom": "blank",
         "blocks": [{
+            "hideIfSummonerSpell": "", "showIfSummonerSpell": "",
             "type": "BLZ Duruma Gore Oneriler",
             "items": items_json
         }]
@@ -335,7 +362,7 @@ pub async fn push_item_set_to_lcu(payload: ItemSetPayload) -> Result<String, Str
         .json()
         .await
         .map_err(|e| format!("Mevcut item setleri çözülemedi: {}", e))?;
-    let body = merge_item_set(existing, new_set)?;
+    let body = merge_item_set(existing, new_set.clone())?;
 
     let put_res = client
         .put(&url)
@@ -346,7 +373,17 @@ pub async fn push_item_set_to_lcu(payload: ItemSetPayload) -> Result<String, Str
         .map_err(|e| format!("Item seti gönderilemedi: {}", e))?;
 
     if put_res.status().is_success() {
-        Ok("Item seti League istemcisine aktarıldı.".to_string())
+        for delay in [150, 550, 1200] {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            if let Ok(res) = client.get(&url).header("Authorization", &auth).send().await {
+                if let Ok(data) = res.json::<Value>().await {
+                    if contains_export(&data, &new_set) {
+                        return Ok(format!("{} · {} eşya istemcide doğrulandı. Açık maçta mağaza yenilenmezse set sonraki maçta görünebilir.", payload.title, items_json.len()));
+                    }
+                }
+            }
+        }
+        Err("İstemci aktarımı kabul etti ancak set geri okunamadı. Koleksiyon > Eşya Setleri bölümünü kontrol et.".into())
     } else {
         Err(format!("LCU hata kodu: {}", put_res.status()))
     }
@@ -390,9 +427,25 @@ mod tests {
             merged,
             serde_json::json!({
                 "accountId": 7,
-                "itemSets": [{ "title": "Benim setim" }, { "title": "BLZ - Zed" }]
+                "itemSets": [{ "title": "Benim setim" }, { "title": "BLZ - Zed", "old": true }]
             })
         );
         assert!(merge_item_set(serde_json::json!({}), serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn retains_shop_identity_and_checks_contents() {
+        let old = serde_json::json!({"itemSets":[{"title":"BLZ","associatedChampions":[30],
+          "associatedMaps":[],"uid":"stable","blocks":[{"type":"BLZ","items":[]}]}]});
+        let next = serde_json::json!({"title":"BLZ","associatedChampions":[30],
+          "associatedMaps":[12],"blocks":[{"type":"BLZ","items":[{"id":"3107","count":1}]}]});
+        assert!(!contains_export(&old,&next));
+        let updated = merge_item_set(old,next.clone()).unwrap();
+        assert!(contains_export(&updated,&next));
+        assert_eq!(updated["itemSets"][0]["uid"],"stable");
+        let mut other=next.clone();
+        other["associatedMaps"]=serde_json::json!([11]);
+        let both=merge_item_set(updated,other.clone()).unwrap();
+        assert!(contains_export(&both,&next) && contains_export(&both,&other));
     }
 }

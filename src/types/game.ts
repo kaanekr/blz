@@ -51,9 +51,10 @@ export interface LivePlayer {
 }
 
 /** Oyuncunun seçtiği build yönü; "auto" eşyalardan okur. */
-export type BuildStyle = "auto" | "crit" | "on_hit" | "lethality" | "ap" | "bruiser" | "tank" | "support";
+export type BuildStyle = "auto" | "ad" | "crit" | "on_hit" | "lethality" | "ap" | "bruiser" | "tank" | "support";
 
 export interface LiveGameSnapshot {
+  mapId?: number | null;
   /** Oyundan gelmez; oyuncunun seçimi motora anlık görüntüyle taşınır. */
   buildStyle?: BuildStyle;
   /** Maçlardan öğrenilen model; seçim gibi anlık görüntüyle taşınır. */

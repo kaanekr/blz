@@ -105,13 +105,14 @@ export async function scoutLobbyPlayers(
 export async function exportItemSet(
   title: string,
   championId: number,
-  itemIds: number[]
+  itemIds: number[],
+  mapId: number
 ): Promise<string> {
   if (!isTauriRuntime()) {
     throw new Error("LCU aktarımı sadece masaüstü uygulamasında çalışır.");
   }
   return invoke<string>("export_item_set", {
-    payload: { title, championId, itemIds },
+    payload: { title, championId, itemIds, mapId },
   });
 }
 
@@ -170,11 +171,8 @@ export async function requestLlmAdvice(
 export async function fetchAgyModels(): Promise<string[]> {
   if (!isTauriRuntime()) {
     return [
-      "gemini-4-carbon-low",
-      "gemini-4-carbon-medium",
-      "gemini-4-neon-low",
-      "gemini-4-neon-medium",
-      "claude-sonnet-5-5-low",
+      "gemini-4-hydrogen-low",
+      "gemini-helium-low",
     ];
   }
   return invoke<string[]>("list_agy_models");
@@ -221,7 +219,6 @@ export async function rememberOverlayPosition(): Promise<() => void> {
 /** Ana pencere ile overlay ayrı webview'lardır; seçimler bu olayla eşitlenir. */
 export interface SelectionState {
   boundSlots?: BoundSlotMap;
-  v5Path?: string;
   offeredIds: number[];
   pickedIds: number[];
   focusIds: string[];

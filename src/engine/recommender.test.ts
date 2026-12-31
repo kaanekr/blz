@@ -18,6 +18,34 @@ const TANKS: Enemy[] = [["Dr. Mundo", 3084, 3065], ["Ornn", 3075, 3068], ["Sorak
 const AP_BURST: Enemy[] = [["Lux", 6655], ["Syndra", 6655, 3089], ["LeBlanc", 4645]];
 const AD_BURST: Enemy[] = [["Zed", 6698], ["Jinx", 3031, 3085], ["Kha'Zix", 6697]];
 
+describe("Şamata AP eşya sırası", () => {
+  const fragile: Enemy[] = [["Ashe"], ["Jinx"], ["Lux"], ["Syndra"], ["Ezreal"]];
+  const mixed: Enemy[] = [["Ashe"], ["Jinx"], ["Lux"], ["Ornn"], ["Shen"]];
+  const ids = (owned: number[], mana = false, enemies = fragile, champ = "Lux") =>
+    recommendSituationalItems(game(champ, owned, enemies), mana ? [augment("No Mana, No Problem")] : []).map(i => i.itemId);
+  it("beş kırılgana karşı Yıldırım ve Luden'i öne alır", () => {
+    expect(ids([]).slice(0, 3)).toEqual(expect.arrayContaining([4646, 6655]));
+    expect(ids([6655])[0]).toBe(4646);
+    expect(ids([], false, TANKS).slice(0, 2)).not.toContain(4646);
+  });
+  it("mana ihtiyacına göre seçim yapar, karma rakibe ikiliyi dayatmaz", () => {
+    expect(ids([], false, mixed, "Xerath")[0]).toBe(6655);
+    expect(ids([6655], false, mixed).slice(0, 3)).not.toContain(4646);
+    expect(ids([], false, fragile, "Akali")[0]).toBe(4646);
+  });
+  it("mana dönüşümü çekirdek eşyayı ve ulti ihtiyacını geçmez", () => {
+    expect(ids([], true, fragile, "Brand")[0]).toBe(6653);
+    expect(ids([], true, mixed, "Ahri")[0]).toBe(3118);
+    expect(ids([], true, mixed, "Karthus").slice(0, 2)).toContain(3118);
+    expect(ids([], true, mixed, "Xerath")[0]).toBe(6655);
+    expect(ids([3040], true)).not.toContain(3003);
+  });
+  it("can ve büyü direncine karşı mana eşyalarını geri plana alır", () => {
+    const tanks: Enemy[] = [["Ornn", 3065, 3084], ["Shen", 3065], ["Sion", 3065, 3084], ["Lux"], ["Jinx"]];
+    expect(ids([6655], true, tanks).slice(0, 2)).toEqual(expect.arrayContaining([6653, 3135]));
+  });
+});
+
 function player(champion: string, items: number[], active: boolean): LivePlayer {
   return {
     riotId: `${champion}#TR1`,

@@ -98,6 +98,10 @@ function baseWeights(champ: ChampionMeta): Weights {
   return w;
 }
 
+// Hasar veren ultisini sık kullanmaktan özellikle yararlanan AP şampiyonları.
+const ULT_CASTERS = new Set(["ahri", "annie", "fiddlesticks", "karthus", "kassadin", "lissandra",
+  "malphite", "malzahar", "swain", "teemo", "vex"]);
+
 function basePassives(champ: ChampionMeta): Record<PassiveKey, number> {
   const has = (t: string) => champ.traits.includes(t);
   return {
@@ -107,7 +111,7 @@ function basePassives(champ: ChampionMeta): Record<PassiveKey, number> {
     heal_amp: has("healing") || has("shielding") ? 0.9 : 0.1,
     ally: champ.role === "enchanter" ? 1 : champ.role === "tank" ? 0.25 : -1,
     stasis: 0.4,
-    ult_haste: 0.3,
+    ult_haste: ULT_CASTERS.has(champ.key) ? 1 : 0.3,
   };
 }
 
@@ -220,7 +224,8 @@ export function buildProfile(
       } else if (want === "ap" || want === "ad") {
         weights[want] = weights[want] > 0.3 ? weights[want] + 0.15 : weights[want] + 0.1;
       } else if (want === "mana") {
-        if (champ.usesMana) weights.mana += 0.5;
+        // Dönüşümün YG getirisi eşya puanında ayrıca hesaplanır.
+        if (champ.usesMana && entry.apiName !== "NoManaNoProblem") weights.mana += 0.5;
       } else {
         weights[want] += 0.25;
       }

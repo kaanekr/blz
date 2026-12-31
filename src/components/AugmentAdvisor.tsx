@@ -10,6 +10,7 @@ import { AbilitySlot, BoundSlotMap, findBoundEntryForAugment } from "../engine/b
 import { GRADE_STYLE } from "./grades";
 
 interface AugmentAdvisorProps {
+  cardCount: number;
   boundSlots?: BoundSlotMap;
   onSelectBoundSlot?: (slotIndex: number, augmentId: number, slot: AbilitySlot | null) => void;
   catalog: AugmentCatalogEntry[];
@@ -50,6 +51,7 @@ const KIND_LABEL: Record<string, { text: string; cls: string }> = {
 };
 
 export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
+  cardCount,
   boundSlots,
   onSelectBoundSlot,
   catalog,
@@ -108,7 +110,7 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
             className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-50"
           >
             <ScanLine className="h-3.5 w-3.5" />
-            <span>{scanning ? "Taranıyor..." : "3 Kartı Oku (F9)"}</span>
+            <span>{scanning ? "Taranıyor..." : "Kartları Oku (F9)"}</span>
           </button>
         </div>
       </div>
@@ -149,9 +151,8 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
         )
       )}
 
-      {/* 3 Manual / OCR Slot Selectors */}
-      <div className="mb-4 grid grid-cols-3 gap-2">
-        {[0, 1, 2].map((slot) => {
+      <div className={`mb-4 grid gap-2 ${cardCount === 4 ? "grid-cols-2" : "grid-cols-3"}`}>
+        {Array.from({ length: cardCount }, (_, slot) => {
           const aug = catalog.find((a) => a.id === offeredIds[slot]);
           const scanCard = lastScan?.cards.find((c) => c.slotIndex === slot);
           return (
@@ -182,11 +183,11 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                   </span>
                 )}
               </div>
-              <span className="mt-0.5 line-clamp-1 text-xs font-semibold text-zinc-100">
+              <span className="mt-0.5 text-xs font-semibold text-zinc-100 [overflow-wrap:anywhere]">
                 {aug ? aug.nameTr : "Eşleşmedi / Manuel Seç"}
               </span>
               {scanCard ? (
-                <span className="mt-1 line-clamp-1 text-[10px] text-zinc-500">
+                <span className="mt-1 text-[10px] text-zinc-500 [overflow-wrap:anywhere]">
                   OCR: {scanCard.rawText.replace(/\s+/g, " ") || "(boş)"}
                 </span>
               ) : (
@@ -259,8 +260,8 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                     : "border-zinc-800 bg-zinc-950/60"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-[1_1_210px] [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-bold text-zinc-400">#{idx + 1}</span>
                       <span className="text-sm font-semibold text-zinc-100">
@@ -297,8 +298,7 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                     <div
                       className={`rounded-lg border px-2 py-1 text-center ${GRADE_STYLE[rec.grade]}`}
                     >
-                      <div className="text-sm leading-none font-bold">{rec.grade}</div>
-                      <div className="mt-0.5 font-mono text-[10px] opacity-80">{rec.score}p</div>
+                      <div className="text-lg leading-tight font-bold tabular-nums">{rec.score}</div>
                     </div>
                     <button
                       type="button"
@@ -312,16 +312,15 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {rec.reasons.map((r, i) => (
-                    <span
-                      key={i}
-                      className="rounded-md bg-zinc-900/90 px-2 py-0.5 text-[11px] text-zinc-300"
-                    >
-                      {r}
-                    </span>
-                  ))}
-                </div>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">{rec.reasons[0]}</p>
+                {rec.reasons.length > 1 && (
+                  <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer text-amber-200">Puan ayrıntıları</summary>
+                    <div className="mt-2 max-h-64 space-y-2 overflow-y-auto rounded bg-zinc-950/70 p-2 leading-relaxed text-zinc-300 [overflow-wrap:anywhere]">
+                      {rec.reasons.slice(1).map((r, i) => <p key={i}>{r}</p>)}
+                    </div>
+                  </details>
+                )}
               </div>
             );
           })}

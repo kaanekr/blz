@@ -14,6 +14,7 @@ interface ItemAdvisorProps {
   dataStatus: string;
   currentGold: number;
   exportMessage: string | null;
+  exporting: boolean;
   onExportToLcu: () => void;
   /** Yalnızca simülasyonda verilir. */
   onBuy?: (itemId: number) => void;
@@ -35,6 +36,7 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
   dataStatus,
   currentGold,
   exportMessage,
+  exporting,
   onExportToLcu,
   onBuy,
 }) => {
@@ -54,10 +56,11 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
           <button
             type="button"
             onClick={onExportToLcu}
+            disabled={exporting || !hasPlayers || !items.length}
             className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-amber-400 hover:text-amber-300"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>LCU Setine Aktar</span>
+            <span>{exporting ? "Doğrulanıyor…" : "Eşyaları aktar"}</span>
           </button>
         </div>
       </div>

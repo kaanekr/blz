@@ -17,6 +17,7 @@ interface OverlayViewProps {
   threats: ThreatProfile;
   items: ItemRecommendation[];
   augments: AugmentRecommendation[];
+  offeredIds: number[];
   direction: string;
   /** Build yönünü sıradakine geçirir. */
   onNextStyle: () => void;
@@ -41,6 +42,7 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
   threats,
   items,
   augments,
+  offeredIds,
   direction,
   onNextStyle,
   pickedAugments,
@@ -56,6 +58,9 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
   onSelectBoundSlot,
 }) => {
   const root = useRef<HTMLDivElement>(null);
+  const [detailId, setDetailId] = React.useState<number | null>(null);
+  const offerKey = offeredIds.join(",");
+  useEffect(() => setDetailId(null), [offerKey, locked]);
 
   // Pencere içeriği kadar yer kaplar; boş saydam alan oyundaki tıklamaları yutmaz.
   useEffect(() => {
@@ -134,69 +139,50 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
         )}
       </div>
 
-      <div className="space-y-2.5 px-3 py-2.5">
+      <div style={{ maxHeight: Math.max(260, window.screen.availHeight * 0.74) }}
+        className="space-y-2.5 overflow-y-auto px-3 py-2.5 [overflow-wrap:anywhere]">
         {scanError && <p className="text-[11px] leading-snug text-rose-300">{scanError}</p>}
 
         {augments.length > 0 && (
           <section>
-            <div className={LABEL}>{cardsOpen ? "Kartlar" : "Hangisini aldın?"}</div>
+            <div className={LABEL}>{cardsOpen ? "Kartlar" : "Hangisini aldın?"} · {locked ? "Ayrıntılar için F10" : "Ayrıntı için ada tıkla"}</div>
             <div className="mt-1 space-y-1">
               {augments.map((rec, i) => {
                 const boundEntry = findBoundEntryForAugment(boundSlots, rec.augment.id);
-                const physicalSlotIndex = boundEntry?.slotIndex ?? i;
+                const physicalSlotIndex = boundEntry?.slotIndex ?? offeredIds.indexOf(rec.augment.id);
+                const expanded = !locked && detailId === rec.augment.id;
                 return (
-                <div
-                  key={rec.augment.id}
-                  role="button"
-                  tabIndex={0}
-                  data-augment-id={rec.augment.id}
-                  data-rank-index={i}
-                  data-physical-slot={boundEntry?.slotIndex ?? -1}
-                  title="Aldıysan tıkla; sonraki öneriler buna göre değişir"
-                  onClick={() => onPickAugment(rec.augment)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onPickAugment(rec.augment);
-                    }
-                  }}
-                  className={`flex w-full cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-zinc-800 ${
-                    i === 0 ? "bg-amber-500/10" : ""
-                  }`}
-                >
-                  <span
-                    className={`w-7 shrink-0 rounded border text-center text-[11px] leading-5 font-bold ${GRADE_STYLE[rec.grade]}`}
-                  >
-                    {rec.grade}
-                  </span>
-                  <span className="min-w-0">
-                    <span className={`block truncate text-xs font-semibold ${i === 0 ? "text-amber-200" : "text-zinc-200"}`}>
-                      {rec.augment.nameTr}
-                    </span>
-                    {cardsOpen && (
-                      <>
-                        <span className="line-clamp-1 text-[11px] leading-snug text-zinc-400">
-                          {rec.reasons.find((r) => r !== rec.versus)}
+                  <div key={rec.augment.id} data-augment-id={rec.augment.id} data-rank-index={i}
+                    data-physical-slot={physicalSlotIndex}
+                    className={`rounded-md px-1.5 py-1 ${i === 0 ? "bg-amber-500/10" : ""}`}>
+                    <div className="flex items-center gap-2">
+                      <button type="button" disabled={locked} aria-expanded={expanded}
+                        onClick={() => setDetailId(expanded ? null : rec.augment.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left enabled:cursor-pointer enabled:hover:text-amber-300">
+                        <span className={`min-w-9 shrink-0 rounded border px-1 text-center text-sm font-bold tabular-nums ${GRADE_STYLE[rec.grade]}`}>
+                          {rec.score}
                         </span>
-                        {rec.versus && (
-                          <span className="line-clamp-2 text-[11px] leading-snug text-rose-200">{rec.versus}</span>
-                        )}
-                        {rec.augment.spellBound === "spell" && onSelectBoundSlot && !locked && (
-                          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                            <BoundSlotPicker
-                              augmentId={rec.augment.id}
-                              slotIndex={physicalSlotIndex}
-                              currentSlot={boundEntry?.slot ?? rec.resolvedSlot?.slot ?? null}
-                              source={boundEntry?.source ?? rec.resolvedSlot?.source ?? "unknown"}
-                              confidence={boundEntry?.confidence ?? rec.resolvedSlot?.confidence}
-                              onSelect={onSelectBoundSlot}
-                            />
-                          </span>
-                        )}
-                      </>
+                        <span className={`min-w-0 text-xs font-semibold [overflow-wrap:anywhere] ${i === 0 ? "text-amber-200" : ""}`}>
+                          {rec.augment.nameTr} {!locked && (expanded ? "▴" : "▾")}
+                        </span>
+                      </button>
+                      {!locked && <button type="button" onClick={() => onPickAugment(rec.augment)}
+                        className="rounded border border-zinc-700 px-2 py-1 text-[11px] hover:border-amber-400">Aldım</button>}
+                    </div>
+                    {(cardsOpen || expanded) && <p className="mt-1 text-[11px] leading-snug text-zinc-300">{rec.reasons[0]}</p>}
+                    {rec.augment.spellBound === "spell" && onSelectBoundSlot && !locked && physicalSlotIndex >= 0 && (
+                      <BoundSlotPicker augmentId={rec.augment.id} slotIndex={physicalSlotIndex}
+                        currentSlot={boundEntry?.slot ?? rec.resolvedSlot?.slot ?? null}
+                        source={boundEntry?.source ?? rec.resolvedSlot?.source ?? "unknown"}
+                        confidence={boundEntry?.confidence ?? rec.resolvedSlot?.confidence} onSelect={onSelectBoundSlot} />
                     )}
-                  </span>
-                </div>
+                    {expanded && (
+                      <div tabIndex={0} className="mt-2 max-h-48 space-y-2 overflow-y-auto rounded-md bg-zinc-900 p-2 text-xs leading-relaxed text-zinc-300">
+                        <p className="text-zinc-100">{rec.augment.descTr}</p>
+                        {rec.reasons.slice(1).map((line, j) => <p key={j}>{line}</p>)}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -213,14 +199,18 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
               {items.slice(0, 3).map((item) => (
                 <div key={item.itemId}>
                   <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className="truncate font-semibold">{item.nameTr}</span>
+                    <span className="min-w-0 font-semibold">{item.nameTr}</span>
                     <span className={`shrink-0 font-mono text-[11px] ${item.affordable ? "text-emerald-300" : "text-zinc-400"}`}>
                       {item.affordable
                         ? "alınabilir"
                         : `${Math.ceil(item.remainingCost - snapshot.currentGold)} eksik`}
                     </span>
                   </div>
-                  <p className="line-clamp-1 text-[11px] text-zinc-400">{item.reasons[0]}</p>
+                  <p className="text-[11px] text-zinc-400">{item.reasons[0]}</p>
+                  {!locked && item.reasons.length > 1 && <details className="text-[11px] text-zinc-300">
+                    <summary className="cursor-pointer text-zinc-400">Diğer nedenler</summary>
+                    {item.reasons.slice(1).map((line, j) => <p key={j}>{line}</p>)}
+                  </details>}
                 </div>
               ))}
             </div>
