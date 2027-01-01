@@ -205,8 +205,8 @@ pub struct RankInput {
 }
 
 /// computeEffectiveStats sonucu. `magic_pen_flat` ve sonrası yalnızca carbon::enrich_stats_with_items ile dolar.
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct EffectiveStats {
     pub level: f64,
     pub item_count: f64,
@@ -255,8 +255,8 @@ pub struct EffectiveStats {
     pub has_ie: Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Components {
     pub base_power: f64,
     pub mechanic_fit: f64,
@@ -272,8 +272,8 @@ pub struct Components {
     pub evidence_confidence: f64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct TriggerProfile {
     pub eff_avg_cd: f64,
     pub eff_min_cd: f64,
@@ -287,7 +287,7 @@ pub struct TriggerProfile {
     pub icd_sec: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActiveCombo {
     pub id: String,
     pub label: String,
@@ -296,7 +296,7 @@ pub struct ActiveCombo {
     pub bonus: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PotentialCombo {
     pub id: String,
@@ -306,14 +306,14 @@ pub struct PotentialCombo {
     pub bonus: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AntiHit {
     pub label: String,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct StatInfo {
     pub score: f64,
     pub delta_pp: Option<f64>,
@@ -323,8 +323,8 @@ pub struct StatInfo {
 }
 
 /// Bir kartın değerlendirmesi; her aşama öncekinin üstüne yazar.
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct CardResult {
     pub id: i64,
     pub name_tr: String,
@@ -363,8 +363,8 @@ pub struct CardResult {
 }
 
 /// `rank` çıktısı. `effective_stats` ekranda gösterilen yuvarlanmış özettir.
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct RankOutput {
     pub champ: String,
     pub champ_name: String,
@@ -377,4 +377,7 @@ pub struct RankOutput {
     pub best_id: Option<i64>,
     pub margin: f64,
     pub results: Vec<CardResult>,
+    /// Yalnızca carbon aşaması doldurur; engine::rank `None` bırakır (`..Default::default()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }

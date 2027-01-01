@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/blz-core", "src-tauri"]
+members = ["crates/blz-core", "crates/blz-ui", "src-tauri"]
 
 [profile.release]
 opt-level = 3
