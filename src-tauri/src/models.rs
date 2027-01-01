@@ -111,6 +111,8 @@ pub struct LivePlayer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveGameSnapshot {
+    #[serde(default)]
+    pub game_window_open: bool,
     pub map_id: Option<i64>,
     pub connected: bool,
     pub game_mode: GameMode,
@@ -126,6 +128,7 @@ pub struct LiveGameSnapshot {
 impl Default for LiveGameSnapshot {
     fn default() -> Self {
         Self {
+            game_window_open: false,
             map_id: None,
             connected: false,
             game_mode: GameMode::Unknown,

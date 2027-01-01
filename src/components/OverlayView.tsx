@@ -144,6 +144,7 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
 
       <div style={{ maxHeight: Math.max(260, window.screen.availHeight * 0.74) }}
         className="space-y-2.5 overflow-y-auto px-3 py-2.5 [overflow-wrap:anywhere]">
+        {snapshot.staleSince && <p className="text-[11px] text-amber-300">Bağlantı bekleniyor · puanlar son maç verisine göre</p>}
         {scanError && <p className="text-[11px] leading-snug text-rose-300">{scanError}</p>}
 
         {augments.length > 0 && (

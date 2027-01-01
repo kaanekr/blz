@@ -54,6 +54,8 @@ export interface LivePlayer {
 export type BuildStyle = "auto" | "full_w" | "ad" | "crit" | "on_hit" | "lethality" | "ap" | "bruiser" | "tank" | "support";
 
 export interface LiveGameSnapshot {
+  gameWindowOpen?: boolean;
+  staleSince?: number;
   plan?: {locked:number[]; rejected:number[]};
   mapId?: number | null;
   /** Oyundan gelmez; oyuncunun seçimi motora anlık görüntüyle taşınır. */

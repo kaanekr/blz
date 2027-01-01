@@ -11,7 +11,7 @@ export function freezeDecision(s:LiveGameSnapshot, picked:AugmentCatalogEntry[],
   focus:string[],items:ItemRecommendation[],cards:AugmentRecommendation[],stats:OpggData|null){
   const snapshot:LiveGameSnapshot={...s,learned:null,error:null,players:s.players.map((p,i)=>({...p,riotId:String(i)}))};
   return {snapshot,picked,offers,slots,focus:s.players.flatMap((p,i)=>focus.includes(p.riotId)?[String(i)]:[]),
-    stats:!!stats,version:"6.14",patch:GAME_DATA_VERSION,
+    stats:!!stats,version:"6.14.1",patch:GAME_DATA_VERSION,
     items:items.map(itemChoice),cards:cards.map(cardChoice)};
 }
 export type Tick=ReturnType<typeof freezeDecision>;

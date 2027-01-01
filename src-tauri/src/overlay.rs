@@ -64,7 +64,7 @@ impl CardTracker {
         !self.current.is_empty()
     }
 
-    /// Başarısız OCR denemeleri için kontrollü geri çekilme (300ms -> 700ms -> 1500ms, toplam max 3 tekrar).
+    /// Üç hızlı denemeden sonra görünür kartta seyrek dene.
     /// `manual == true` ise tüm sınırları ve önbelleği aşar.
     pub fn should_retry_bound_slot(&self, slot_index: usize, matched_id: i64, now_ms: u64, manual: bool) -> bool {
         if manual {
@@ -80,7 +80,7 @@ impl CardTracker {
             return true;
         }
         if entry.attempts >= (RETRY_DELAYS_MS.len() as u8) + 1 {
-            return false;
+            return now_ms.saturating_sub(entry.last_attempt_ms) >= 5000;
         }
         let delay = RETRY_DELAYS_MS[(entry.attempts - 1) as usize];
         now_ms.saturating_sub(entry.last_attempt_ms) >= delay
@@ -171,6 +171,17 @@ impl CardTracker {
         }
     }
 
+    // Accept a click made after capture but before the very first recognition
+    // completed. Never carry a pending click across an empty frame or a reroll.
+    fn finish_frame(&mut self, cards:Vec<OcrCardDetection>, pending:Option<(f64,f64,f64)>)->Option<Change>{
+        let opening=!self.is_open() && !cards.is_empty();
+        let result=self.update(cards);
+        if opening {
+            if let Some((x,y,aspect))=pending {self.click(x,y,aspect);}
+        }
+        result
+    }
+
     pub fn update(&mut self, mut cards: Vec<OcrCardDetection>) -> Option<Change> {
         if cards.is_empty() {
             if self.current.is_empty() {
@@ -224,6 +235,8 @@ pub struct Shared {
     active_champion_key: String,
     auto: bool,
     tracker: CardTracker,
+    reading_first: bool,
+    during_read: Option<(f64,f64,f64)>,
     hud_wanted: bool,
     hud_locked: bool,
 }
@@ -340,6 +353,7 @@ pub use win::{set_hud_locked, start, toggle_hud};
 #[cfg(target_os = "windows")]
 mod win {
     use super::*;
+    use crate::scan_policy::{Schedule,title_row};
     use crate::ocr_windows::engine::{capture, game_area, game_window, primary_screen, Area, Reader};
     use crate::ocr_windows::{BAND_X, BAND_Y_AUTO, BAND_Y_MANUAL};
     use std::time::{Duration, Instant};
@@ -347,13 +361,15 @@ mod win {
     use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetWindowPos,
+        GetCursorPos, GetForegroundWindow, IsWindowVisible, SetWindowPos,
         ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
     };
 
-    /// Kart yokken seyrek, kart varken (yenileme ve kapanış için) sık bakılır.
-    const SCAN_IDLE: Duration = Duration::from_millis(1800);
-    const SCAN_OPEN: Duration = Duration::from_millis(900);
+    fn readable(game:HWND, hud:Option<HWND>, cards:Option<HWND>)->bool {
+        let focus=unsafe {GetForegroundWindow()};
+        !focus.is_invalid() && allowed_focus(focus,game,hud,cards)
+          && unsafe {IsWindowVisible(game).as_bool() && !windows::Win32::UI::WindowsAndMessaging::IsIconic(game).as_bool()}
+    }
     const VK_LBUTTON: i32 = 0x01;
     const VK_F8: i32 = 0x77;
     const VK_F9: i32 = 0x78;
@@ -377,10 +393,17 @@ mod win {
         let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
     }
 
-    fn is_ours(hwnd: HWND) -> bool {
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-        pid == std::process::id()
+    fn allowed_focus(focus:HWND,game:HWND,hud:Option<HWND>,cards:Option<HWND>)->bool {
+        focus==game || Some(focus)==hud || Some(focus)==cards
+    }
+
+    #[test]
+    fn only_game_and_hud_allow_background_reads(){
+        let handle=|id:usize| HWND(id as _);
+        let allowed=|id|allowed_focus(handle(id),handle(1),Some(handle(2)),Some(handle(3)));
+        assert!(allowed(1)&&allowed(2)&&allowed(3));
+        assert!(!allowed(4));
+        assert!(!allowed(0));
     }
 
     pub fn toggle_hud(app: &AppHandle) -> bool {
@@ -443,15 +466,17 @@ mod win {
             }
 
             let foreground = unsafe { GetForegroundWindow() };
-            // Tıklama yalnızca kartlar açıkken ve oyun öndeyken değerlendirilir.
+            // Only consider input in the game, during recognition or on an open card row.
             if pressed[3] {
                 let mut s = shared.lock().unwrap();
-                if s.tracker.is_open() {
+                if s.tracker.is_open() || s.reading_first {
                     let area = game_window().filter(|g| *g == foreground).and_then(game_area);
                     let mut p = POINT::default();
                     if let (Some(a), Ok(())) = (area, unsafe { GetCursorPos(&mut p) }) {
                         let (w, h) = (a.w as f64, a.h as f64);
-                        s.tracker.click((p.x - a.x) as f64 / w, (p.y - a.y) as f64 / h, w / h);
+                        let point=((p.x - a.x) as f64 / w,(p.y - a.y) as f64 / h,w / h);
+                        if s.tracker.is_open(){s.tracker.click(point.0,point.1,point.2);}
+                        else {s.during_read=Some(point);}
                     }
                 }
             }
@@ -464,7 +489,7 @@ mod win {
             }
             if tick % 6 == 0 || pressed[0] {
                 // Alt-Tab yapınca pencereler masaüstünde asılı kalmasın.
-                let playing = game_window().is_some_and(|g| g == foreground || is_ours(foreground));
+                let playing = game_window().is_some_and(|g| readable(g,hud,cards));
                 let (hud_on, cards_on) = {
                     let s = shared.lock().unwrap();
                     (s.hud_wanted && playing, s.tracker.is_open() && playing)
@@ -491,10 +516,17 @@ mod win {
 
     fn scan_loop(app: AppHandle, shared: Arc<Mutex<Shared>>, rx: mpsc::Receiver<()>) {
         let mut reader = None;
+        let mut schedule=Schedule::default();
+        let clock=Instant::now();
+        let hud=window_handle(&app,"overlay");
+        let cards_window=window_handle(&app,"cards");
         loop {
-            let wait = if shared.lock().unwrap().tracker.is_open() { SCAN_OPEN } else { SCAN_IDLE };
+            let wait = {
+                let s=shared.lock().unwrap();
+                Duration::from_millis(if s.auto {schedule.delay(s.tracker.is_open())} else {1800})
+            };
             let manual = match rx.recv_timeout(wait) {
-                Ok(()) => true,
+                Ok(()) => {while rx.try_recv().is_ok() {} true},
                 Err(mpsc::RecvTimeoutError::Timeout) => false,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
@@ -502,21 +534,24 @@ mod win {
                 let s = shared.lock().unwrap();
                 (s.index.clone(), s.ability_index.clone(), s.auto, s.tracker.is_open())
             };
-            if !manual && !auto && !open {continue;}
-            let game = game_window();
-            if !manual && (game.is_none() || !auto) {
+            if !manual && !auto {
                 if open {shared.lock().unwrap().tracker=CardTracker::default();}
+                schedule=Schedule::default();
                 continue;
             }
-            let in_front = game.is_some_and(|g| g == unsafe { GetForegroundWindow() });
-            // Oyun önde değilken ekranda ne varsa ona bakılmaz.
-            let due = in_front && auto;
-            if index.is_empty() || !(manual || due) {
+            let game = game_window();
+            if !manual && !game.is_some_and(|g|readable(g,hud,cards_window)) {
+                schedule=Schedule::default();
                 continue;
             }
+            if index.is_empty() {continue;}
 
             let start = Instant::now();
-            let area = game.and_then(game_area).unwrap_or_else(primary_screen);
+            let area = match game.and_then(game_area) {
+                Some(a)=>a,
+                None if manual=>primary_screen(),
+                None=>continue,
+            };
             let band_y = if manual { BAND_Y_MANUAL } else { BAND_Y_AUTO };
             let px = |r: f64, size: i32| (r * size as f64) as i32;
             let band = Area {
@@ -525,11 +560,20 @@ mod win {
                 w: px(BAND_X.1 - BAND_X.0, area.w),
                 h: px(band_y.1 - band_y.0, area.h),
             };
+            if !manual && !schedule.due(clock.elapsed().as_millis() as u64,open) {
+                let strip=Area{y:area.y+px(0.415,area.h),h:px(0.09,area.h),..band};
+                if let Ok(img)=capture(strip) {
+                    if !schedule.probe(title_row(&img)) {continue;}
+                }
+            }
+            let mut visible=false;
             if reader.is_none() {
                 reader = Some(Reader::new());
             }
             let read = match reader.as_ref().unwrap() {
                 Ok(r) => capture(band).and_then(|img| {
+                    if !open { shared.lock().unwrap().reading_first=true; }
+                    visible=title_row(&img);
                     let mut cards = r.read_cards(&img, band_y, &index, if manual { 1 } else { 2 })?;
                     let has_spell_bound = !ability_index.is_empty()
                         && cards.iter().any(|c| c.matched_id.is_some_and(needs_bound_slot));
@@ -582,8 +626,21 @@ mod win {
                 Err(e) => Err(e.clone()),
             };
 
+            let pending={
+                let mut s=shared.lock().unwrap();
+                s.reading_first=false;
+                s.during_read.take()
+            };
             // IPC, OCR çalışırken şampiyonu değiştirmiş olabilir; bu kare artık geçersizdir.
-            if !Arc::ptr_eq(&shared.lock().unwrap().ability_index, &ability_index) {
+            if !manual && !game.is_some_and(|g|readable(g,hud,cards_window)) {
+                schedule=Schedule::default();
+                continue;
+            }
+            let obsolete={
+                let s=shared.lock().unwrap();
+                !Arc::ptr_eq(&s.ability_index,&ability_index)||!Arc::ptr_eq(&s.index,&index)||(!manual&&!s.auto)
+            };
+            if obsolete {
                 continue;
             }
             let mut result = OcrScanResult {
@@ -598,12 +655,16 @@ mod win {
             match read {
                 Ok(cards) => {
                     let missing = manual && cards.is_empty();
+                    let partial=cards.iter().any(|c|c.matched_id.is_none() ||
+                        (!ability_index.is_empty() && c.matched_id.is_some_and(needs_bound_slot) && !is_valid_cached_bound(c)));
+                    let hold=schedule.observed(clock.elapsed().as_millis() as u64,open,visible,cards.is_empty(),partial);
+                    if hold && !manual {continue;}
                     let change = {
                         let mut s = shared.lock().unwrap();
                         if !Arc::ptr_eq(&s.ability_index, &ability_index) {
                             continue;
                         }
-                        if missing { None } else { s.tracker.update(cards) }
+                        if missing { None } else { s.tracker.finish_frame(cards,pending) }
                     };
                     match change {
                         Some(Change::Shown(cards)) => {
@@ -625,8 +686,11 @@ mod win {
                     }
                 }
                 // Otomatik taramada her turda aynı hatayı yağdırma.
-                Err(_) if !manual => continue,
-                Err(e) => result.error = Some(e),
+                Err(e) => {
+                    reader=None;
+                    if !schedule.failed() && !manual {continue;}
+                    result.error = Some(e);
+                }
             }
             let _ = app.emit("blz:scan", result);
         }
@@ -655,6 +719,20 @@ mod tests {
             Some(Change::Closed(id)) => id,
             _ => panic!("kapanmalıydı"),
         }
+    }
+
+    #[test]
+    fn fast_pick_only_belongs_to_the_captured_row(){
+        let mut t=CardTracker::default();
+        let point=Some((0.5,0.6,16.0/9.0));
+        t.finish_frame(cards([1,2,3]),point);
+        t.update(vec![]);
+        assert_eq!(picked(t.update(vec![])),Some(2));
+        t.finish_frame(vec![],point);
+        t.finish_frame(cards([1,2,3]),None);
+        t.finish_frame(cards([4,5,6]),point);
+        t.update(vec![]);
+        assert_eq!(picked(t.update(vec![])),None);
     }
 
     #[test]
@@ -718,7 +796,7 @@ mod tests {
     #[test]
     fn e2e_winrt_ocr_scan_flow_on_synthetic_rendered_cards() {
         use crate::ocr_windows::{engine::Reader, BAND_Y_AUTO, Image};
-        let fixtures_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Test/samata-v3/ocr-test/fixtures");
+        let fixtures_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ocr-fixtures");
         let catalog = vec![
             AugmentCatalogEntry {
                 id: 3123,
@@ -748,6 +826,9 @@ mod tests {
                 icon_url: String::new(),
             },
         ];
+        let mut catalog=catalog;
+        catalog.push(AugmentCatalogEntry{id:1030,api_name:"Eureka".into(),name_tr:"Evreka!".into(),
+            name_en:"Eureka!".into(),desc_tr:String::new(),tier:"Prismatic".into(),icon_url:String::new()});
         let card_index = CardIndex::new(&catalog);
         let ability_index = AbilityIndex::new(vec![
             AbilitySlotName { slot: "Q".into(), name_tr: "Işık Atışı".into(), name_en: "Piercing Light".into() },
@@ -758,9 +839,15 @@ mod tests {
         let reader = Reader::new().expect("Windows TR OCR başlatılamadı");
 
         for (w, h) in [(1280u32, 720u32), (1920, 1080), (2560, 1440)] {
-            let path = fixtures_dir.join(format!("cards_{w}x{h}.bgra"));
+            let path = fixtures_dir.join(format!("cards3_{w}x{h}.bgra"));
             let bgra = std::fs::read(&path).expect("fixture okunamadı");
             let full = Image { bgra, w, h };
+            let strip=full.crop(crate::ocr_windows::BAND_X,(0.415,0.505));
+            let bench=std::time::Instant::now();
+            for _ in 0..100 {
+                assert!(crate::scan_policy::title_row(std::hint::black_box(&strip)), "probe {w}x{h}");
+            }
+            println!("PROBE {w}x{h} {}us per image",bench.elapsed().as_micros()/100);
             let t0 = std::time::Instant::now();
             let (cards, bound_ms) = scan_frame(&reader, &full, BAND_Y_AUTO, &card_index, &ability_index, 2)
                 .expect("scan_frame başarısız");
@@ -783,6 +870,11 @@ mod tests {
             assert_eq!(cards[1].matched_id, Some(3060), "{w}x{h}: slot 1 #3060");
             assert_eq!(cards[1].bound_slot.as_deref(), Some("Q"), "{w}x{h}: #3060 -> Q (Işık Atışı)");
             assert_eq!(cards[2].matched_id, Some(1097), "{w}x{h}: slot 2 #1097");
+            let four=Image{w,h,bgra:std::fs::read(fixtures_dir.join(format!("cards4_{w}x{h}.bgra"))).unwrap()};
+            assert!(crate::scan_policy::title_row(&four.crop(crate::ocr_windows::BAND_X,(0.415,0.505))));
+            let (detected,_)=scan_frame(&reader,&four,BAND_Y_AUTO,&card_index,&ability_index,2).unwrap();
+            println!("FOUR {w}x{h} {:?}",detected.iter().map(|c| c.matched_id).collect::<Vec<_>>());
+            assert_eq!(detected.iter().map(|c| c.matched_id).collect::<Vec<_>>(),vec![Some(3123),Some(3060),Some(1097),Some(1030)]);
             assert_eq!(cards[2].bound_slot, None, "{w}x{h}: #1097 gövde okumamalı");
 
             if w == 1920 && h == 1080 {
@@ -795,8 +887,7 @@ mod tests {
 
     fn load_dictionary_abilities(champion_key: &str) -> Vec<AbilitySlotName> {
         let dict_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Test/samata-v3/yetenek-sozlugu")
-            .join("yetenekler.json");
+            .join("../src/data/abilityDictionary.json");
         let raw = std::fs::read_to_string(&dict_path).expect("yetenekler.json okunamadı");
         let val: serde_json::Value = serde_json::from_str(&raw).expect("yetenekler.json parse edilemedi");
         let champs = val["sampiyonlar"].as_array().expect("sampiyonlar dizisi bekleniyordu");
@@ -828,8 +919,7 @@ mod tests {
 
         // Tüm 173 şampiyonun Q/W/E/R adlarının yüklenebildiğini doğrula.
         let dict_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Test/samata-v3/yetenek-sozlugu")
-            .join("yetenekler.json");
+            .join("../src/data/abilityDictionary.json");
         let raw = std::fs::read_to_string(&dict_path).expect("yetenekler.json okunamadı");
         let val: serde_json::Value = serde_json::from_str(&raw).expect("yetenekler.json parse edilemedi");
         let champs = val["sampiyonlar"].as_array().unwrap();
@@ -891,8 +981,8 @@ mod tests {
     #[test]
     fn skips_redundant_body_ocr_on_unchanged_cards_and_rereads_rerolled_slot() {
         use crate::ocr_windows::{engine::Reader, BAND_Y_AUTO, Image};
-        let fixtures_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Test/samata-v3/ocr-test/fixtures");
-        let bgra = std::fs::read(fixtures_dir.join("cards_1920x1080.bgra")).expect("1080p fixture okunamadı");
+        let fixtures_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ocr-fixtures");
+        let bgra = std::fs::read(fixtures_dir.join("cards3_1920x1080.bgra")).expect("1080p fixture okunamadı");
         let full = Image { bgra, w: 1920, h: 1080 };
         let catalog = vec![
             AugmentCatalogEntry {
@@ -1024,7 +1114,7 @@ mod tests {
     }
 
     #[test]
-    fn regression_controlled_retry_backoff_stops_after_three_retries() {
+    fn regression_controlled_retry_backoff_slows_after_three_retries() {
         let mut tracker = CardTracker::default();
         // İlk deneme: hemen izinli
         assert!(tracker.should_retry_bound_slot(0, 3060, 1000, false));
@@ -1045,8 +1135,9 @@ mod tests {
         assert!(tracker.should_retry_bound_slot(0, 3060, 3500, false));
         tracker.record_bound_attempt(0, 3060, false, 3500);
 
-        // 3 tekrardan sonra sonsuz döngüye girmeden durmalı
-        assert!(!tracker.should_retry_bound_slot(0, 3060, 999_999, false));
+        // Üç tekrardan sonra beş saniye bekle.
+        assert!(!tracker.should_retry_bound_slot(0, 3060, 8499, false));
+        assert!(tracker.should_retry_bound_slot(0, 3060, 8500, false));
         // Manuel yeniden tarama her zaman önbellek ve sınırı aşmalı
         assert!(tracker.should_retry_bound_slot(0, 3060, 999_999, true));
     }

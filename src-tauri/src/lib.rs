@@ -7,6 +7,7 @@ pub mod models;
 pub mod ocr_windows;
 pub mod opgg;
 pub mod overlay;
+mod scan_policy;
 pub mod riot_api;
 
 use crate::models::{
@@ -42,7 +43,10 @@ async fn get_lcu_status() -> LcuStatus {
 
 #[tauri::command]
 async fn get_live_game() -> LiveGameSnapshot {
-    live_client::poll_live_game().await
+    let mut snapshot = live_client::poll_live_game().await;
+    #[cfg(windows)]
+    { snapshot.game_window_open = ocr_windows::engine::game_window().is_some(); }
+    snapshot
 }
 
 #[tauri::command]

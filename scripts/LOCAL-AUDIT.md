@@ -1,5 +1,20 @@
 # BLZ 6.14 yerel denetimi
 
+## Windows OCR regresyon testi
+
+Windows'ta PowerShell 7 ve Türkçe OCR paketiyle depo kökünden çalıştırın. Test verileri sentetiktir. Ekran görüntüsü veya çalışan oyun gerekmez.
+
+```powershell
+pwsh -NoProfile -File scripts/render-ocr-fixtures.ps1
+cargo test --manifest-path src-tauri/Cargo.toml --release --lib -- --nocapture
+```
+
+İlk komut üç ve dört kartlı 720p, 1080p ve 1440p karelerini src-tauri/target/ocr-fixtures dizinine yazar. İkinci komut gerçek WinRT okuyucusunu bu karelerle sınar. PROBE süresi yalnızca bellekteki başlık şeridinin taramasını kapsar. WINRT_SYNTHETIC süresi masaüstü yakalama ve bekleme sürelerini içermez.
+
+Gerçek maçta ayrıca Alt+Tab, BLZ overlay odağı, hızlı seçim, yenileme, bağlantı kesintisi ve F9 kontrol edilmeli. Bağlantı uyarısı varken puanlar son bilinen maç durumuna dayanır.
+
+## Karar motoru
+
 Depo kökünde Node.js ile çalıştırın. Bağımlılıklar kurulduktan sonra bu kontroller oyun istemcisi veya model bağlantısı gerektirmez.
 
 ```sh

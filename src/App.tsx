@@ -16,6 +16,7 @@ import { optionalBuys, alternativeItems } from "./engine/items";
 import { ReviewButton } from "./components/ReviewButton";
 import { ReplayPanel } from "./components/ReplayPanel";
 import { appendTick,freezeDecision,type Session } from "./engine/replay";
+import { scanSession } from "./engine/scanSession";
 import { ReviewLog, matchFrame, itemChoice, cardChoice, type ReviewKind } from "./engine/review";
 import { LobbyScout } from "./components/LobbyScout";
 import { OverlayView } from "./components/OverlayView";
@@ -268,7 +269,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     if(view!=="main" && isTauriRuntime()){
-      const pending=listen<[LcuStatus,LiveGameSnapshot]>("blz:state",({payload:[l,s]})=>{
+      const pending=listen<[LcuStatus|null,LiveGameSnapshot]>("blz:state",({payload:[l,s]})=>{
         if(cancelled)return;
         setLcu(l);setLiveSnapshot(s);
         if(s.plan)setPlan(s.plan);
@@ -276,14 +277,17 @@ export default function App() {
       return ()=>{cancelled=true;void pending.then(stop=>stop());};
     }
     let polling=false;
+    let previous:LiveGameSnapshot|null=null;
     const poll = async () => {
       if(polling||cancelled)return;
       polling=true;
-      const data=await Promise.all([pollLcuStatus(), pollLiveGame()]).catch(()=>null).finally(()=>{polling=false;});
+      const data=await Promise.all([pollLcuStatus().catch(()=>null), pollLiveGame()]).catch(()=>null).finally(()=>{polling=false;});
       if(!data)return;
-      const [lcuRes,liveRes]=data;
+      const [lcuRes,raw]=data;
       if (cancelled) return;
-      setLcu(lcuRes);
+      const liveRes=scanSession(previous,raw,Date.now(),lcuRes?.gameMode);
+      previous=liveRes;
+      if(lcuRes)setLcu(lcuRes);
       setLiveSnapshot(liveRes);
       // Yalnızca maç başlarken canlıya geçilir; maç sürerken simülasyonu açmak serbesttir.
       if (liveRes.connected && !wasLive.current) setUseSimulation(false);
@@ -302,7 +306,7 @@ export default function App() {
     };
   }, [view]);
   useEffect(()=>{
-    if(view==="main"&&isTauriRuntime()&&liveSnapshot&&lcu)
+    if(view==="main"&&isTauriRuntime()&&liveSnapshot)
       void emit("blz:state",[lcu,{...liveSnapshot,plan:useSimulation?{locked:[],rejected:[]}:plan}]);
   },[view,lcu,liveSnapshot,plan,useSimulation]);
 
@@ -391,7 +395,7 @@ export default function App() {
   );
 
   // Arka plandaki taramayı yalnızca ana pencere ayarlar.
-  const scanLive = Boolean(liveSnapshot?.connected) && ["arena", "aram", "aram_mayhem"].includes(activeSnapshot.gameMode);
+  const scanLive = !useSimulation && Boolean(liveSnapshot?.connected) && ["arena", "aram", "aram_mayhem"].includes(activeSnapshot.gameMode);
   useEffect(() => {
     if (view === "main") void configureScanner(modeCatalog, autoScan && scanLive).catch(() => {});
   }, [view, modeCatalog, autoScan, scanLive]);
@@ -612,7 +616,7 @@ export default function App() {
   const reviewLog=useMemo(()=>new ReviewLog(),[chatEpoch,useSimulation,currentScenario]);
   const frame=useMemo(()=>matchFrame(activeSnapshot,pickedAugments),[activeSnapshot,pickedAugments]);
   useEffect(()=>{
-    if(view!=="main"||useSimulation||!activeSnapshot.connected||!frame.players.some(p=>p.me))return;
+    if(view!=="main"||useSimulation||!activeSnapshot.connected||activeSnapshot.staleSince||!frame.players.some(p=>p.me))return;
     const now=activeSnapshot.gameTime;
     let r=recording.current;
     const champion=activeSnapshot.activeChampion;
@@ -634,7 +638,7 @@ export default function App() {
     });
   },[activeSnapshot,view,useSimulation,buildStyle,plan,pickedIds,offeredIds,boundByAugment,focusIds,frame,opgg,chatEpoch,pickedAugments,itemRecs,augmentRecs]);
   useEffect(()=>{
-    if(view!=="main" || !frame.players.length)return;
+    if(view!=="main" || activeSnapshot.staleSince || !frame.players.length)return;
     reviewLog.observe(frame);
     const context={frame,direction:build.direction,focus:enemies.filter(p=>focusIds.includes(p.riotId)).map(p=>p.championName)};
     const items=itemRecs.map(r=>[r.itemId,r.score]);
@@ -645,7 +649,7 @@ export default function App() {
   function captureReview(kind:ReviewKind){
     const choices=kind==="item" ? alternativeItems(activeSnapshot,pickedAugments,threats,[],opgg,6).map(itemChoice)
       : [...augmentRecs].sort((a,b)=>b.score-a.score).map(cardChoice);
-    return {kind,choices,second:frame.second,createdAt:new Date().toISOString(),version:"6.14",catalog:GAME_DATA_VERSION,plan,
+    return {kind,choices,second:frame.second,createdAt:new Date().toISOString(),version:"6.14.1",catalog:GAME_DATA_VERSION,plan,
       simulation:useSimulation,frame,style:buildStyle,direction:build.direction,threats,
       focus:enemies.filter(p=>focusIds.includes(p.riotId)).map(p=>p.championName),
       changes:reviewLog.changes,decisions:reviewLog.decisions,items:itemRecs,situational,
@@ -799,7 +803,7 @@ export default function App() {
             />
             <span className="text-zinc-400">
               {liveSnapshot?.connected
-                ? `Canlı Maç: ${liveSnapshot.activeChampion}`
+                ? liveSnapshot.staleSince ? `Bağlantı bekleniyor · son veri ${liveSnapshot.activeChampion}` : `Canlı Maç: ${liveSnapshot.activeChampion}`
                 : useSimulation
                   ? "Simülasyon Aktif"
                   : "Maç Bekleniyor"}
