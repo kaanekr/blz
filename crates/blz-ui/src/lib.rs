@@ -1,4 +1,6 @@
 //! BLZ Tactician arayüzü (Leptos, CSR). Motor ve veri tipleri `blz-core` kasasından gelir.
+// `cargo test` SSR özelliğini açınca iç içe görünüm tipleri varsayılan sınırı aşıyor.
+#![recursion_limit = "512"]
 pub mod app;
 pub mod archive;
 pub mod bridge;

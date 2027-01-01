@@ -9,7 +9,7 @@ mod stats;
 
 use super::types::*;
 
-pub use card::{rank, rank_all};
+pub use card::{rank, rank_all, rank_all_output};
 pub use stats::compute_effective_stats;
 
 const AP: &str = "Full AP";

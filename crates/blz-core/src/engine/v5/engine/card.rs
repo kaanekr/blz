@@ -278,6 +278,17 @@ pub fn rank(input: &RankInput) -> RankOutput {
     let shared = shared_context(input);
     let offered = unique(input.offers.iter().copied());
     let results = sorted_cards(&shared, offered.into_iter().filter_map(get_augment));
+    output(shared, results)
+}
+
+/// `rank` ile aynı çıktı, bütün eklentiler için.
+pub fn rank_all_output(input: &RankInput) -> RankOutput {
+    let shared = shared_context(input);
+    let results = sorted_cards(&shared, DATA.augments.iter());
+    output(shared, results)
+}
+
+fn output(shared: Shared, results: Vec<CardResult>) -> RankOutput {
     let best_id = results.first().map(|r| r.id);
     let margin = match results.as_slice() {
         [best, second, ..] => best.score - second.score,

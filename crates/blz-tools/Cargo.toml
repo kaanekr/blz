@@ -1,0 +1,12 @@
+[package]
+name = "blz-tools"
+version = "0.1.0"
+edition = "2021"
+description = "BLZ Tactician veri üretimi ve motor denetimi araçları"
+
+[dependencies]
+blz-core = { path = "../blz-core" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+fancy-regex = "0.14"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }

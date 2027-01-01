@@ -8,7 +8,10 @@ try {
     if ($env:CARGO_TARGET_DIR.Contains(' ')) {
         $env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'BLZ\cargo-target'
     }
-    npm run tauri build -- --no-bundle
+    # Gerekenler: Rust, wasm32-unknown-unknown hedefi, trunk ve tauri-cli (cargo install trunk tauri-cli).
+    cargo test --workspace
+    if ($LASTEXITCODE -ne 0) { throw 'BLZ tests failed' }
+    cargo tauri build --no-bundle
     if ($LASTEXITCODE -ne 0) { throw 'BLZ build failed' }
     Get-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\blz-client.exe')
 } finally {

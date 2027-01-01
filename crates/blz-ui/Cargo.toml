@@ -46,3 +46,8 @@ features = [
     "Window",
     "console",
 ]
+
+# Yalnızca testler: bileşenleri sunucu tarafında HTML'e çevirmek için (`tests/augment_scores.rs`).
+[dev-dependencies]
+leptos = { version = "0.8", features = ["ssr"] }
+any_spawner = { version = "0.3", features = ["futures-executor"] }
