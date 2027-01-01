@@ -94,7 +94,7 @@ export const TrainingPanel: React.FC<TrainingPanelProps> = ({ data, model, canAu
       <p className="text-xs text-zinc-400">
         {data.matches.length > 0
           ? `${data.matches.length} maç birikti${model ? `, ${model.matches} tanesi güncel yamalardan; takip ettiklerinden ${model.friendRows} oyun` : ""}.`
-          : "Örnek almak istediğin oyuncuları ekle. Seçimleri ve maç sonuçları eklenti ile eşya puanlarına katılır."}
+          : "Gölge modu · geçmiş maç sonuçları canlı öneri puanını değiştirmez."}
       </p>
 
       {data.players.length > 0 && (

@@ -15,6 +15,12 @@ const v5 = (globalThis as typeof globalThis & { SamataV5: {
 } }).SamataV5;
 const far = ["lux", "jinx", "xerath", "ashe", "ziggs"];
 const near = ["amumu", "shen", "malphite", "zac", "sejuani"];
+it("balances range loss against enemy contact and ally protection",()=>{
+  const sword=(enemies:string[],allies:string[]=[])=>v5.rank({champ:"caitlyn",level:12,minutes:10,offers:[1134],items:[3031],enemies,allies}).results[0];
+  expect(sword(near).score).toBeGreaterThan(sword(far).score);
+  expect(sword(far,["lulu","milio"]).score).toBeGreaterThan(sword(far).score);
+  expect(sword(far).mathLines.join(" ")).toContain("650 → 200");
+});
 const run = (champ: string, enemies: string[], items: number[] = []) =>
   v5.rankAll({champ, enemies, items, level: 12, minutes: 10});
 

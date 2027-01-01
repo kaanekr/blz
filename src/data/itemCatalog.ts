@@ -41,7 +41,10 @@ export interface CatalogItem {
 }
 
 export const GAME_DATA_VERSION = itemData.version;
-export const ITEMS = itemData.rows as unknown as CatalogItem[];
+// Üretilen verideki harita etiketi mağazadan kaldırılan eşyalarda kalabiliyor.
+const ARAM_REMOVED = new Set([6701]); // Fırsat / Opportunity
+export const ITEMS = (itemData.rows as unknown as CatalogItem[]).map(item =>
+  ARAM_REMOVED.has(item.baseId) ? {...item, modes:item.modes.filter(m=>m!=="aram")} : item);
 const BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
 
 export function findItem(id: number): CatalogItem | undefined {
@@ -77,6 +80,10 @@ function poolKey(mode: GameMode): string {
 }
 
 const POOLS = new Map<string, CatalogItem[]>();
+
+export function canRecommendItem(id: number, mode: GameMode): boolean {
+  return shopPool(mode).some(item=>item.id===id);
+}
 
 /** Verilen modun mağazasında satılan tamamlanmış eşyalar ve çizmeler. */
 export function shopPool(mode: GameMode): CatalogItem[] {

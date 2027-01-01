@@ -5,3 +5,5 @@ src-tauri/target/
 .env
 .env.local
 src-tauri/gen/schemas/
+
+.blz-audit/

@@ -265,6 +265,7 @@ pub struct LlmAdviceRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmAdviceResponse {
+    pub usage: Option<serde_json::Value>,
     pub ok: bool,
     pub advice: String,
     pub error: Option<String>,

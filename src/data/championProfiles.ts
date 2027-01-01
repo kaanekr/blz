@@ -20,6 +20,7 @@ export interface ChampionMeta {
   role: ChampRole;
   traits: string[];
   ranged: boolean;
+  attackRange?: number;
   usesMana: boolean;
   /** Elle doğrulanmış profil mi, yoksa Riot etiketlerinden çıkarım mı? */
   curated: boolean;
@@ -149,6 +150,7 @@ export const CHAMPIONS: ChampionMeta[] = championData.rows.map((raw) => {
     key: raw.key,
     name: raw.name,
     ranged: raw.range >= 300,
+    attackRange: raw.range,
     usesMana: raw.usesMana,
     curated: Boolean(profile),
     ...(profile ?? inferFromRiotTags(raw)),

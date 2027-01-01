@@ -12,13 +12,15 @@ import {
 import { OpggData, opggItemEffect } from "../data/opgg";
 import { learnedItemEffect } from "./learning";
 import { BuildProfile, PassiveKey, buildProfile, resolveStats } from "./buildProfile";
-import { analyzeEnemyThreats, listEnemies, playerItems } from "./threats";
+import { analyzeEnemyThreats, championOf, listEnemies, playerItems } from "./threats";
 
 const INVENTORY_SLOTS = 6;
 /** Envanter dolduğunda bile takas için gösterilecek en az öneri. */
 const MIN_SUGGESTIONS = 3;
-/** Bu iyileşme düzeyinden sonra Ağır Yara en geç üçüncü önerideki yerini alır. */
+/** Şamata dışında Ağır Yara için üçüncü alım eşiği. */
 const MUST_ANTI_HEAL = 55;
+const optionalOnly = (item: CatalogItem, mode: GameMode) =>
+  mode === "aram_mayhem" && item.passives.includes("anti_heal");
 
 export interface ItemContext {
   snapshot: LiveGameSnapshot;
@@ -29,6 +31,8 @@ export interface ItemContext {
   inventory: CatalogItem[];
   /** Müttefiklerden biri zaten Ağır Yara uyguluyor mu? */
   allyAntiHeal: boolean;
+  frontAllies: number;
+  physicalAllies: number;
   /** Gerçek maç verisi; yalnızca ARAM ve Şamata'da vardır. */
   opgg: OpggData | null;
 }
@@ -47,7 +51,10 @@ export function createItemContext(
   const allyAntiHeal = snapshot.players.some(
     (p) => !p.isActivePlayer && !enemies.has(p) && playerItems(p).some((i) => i.passives.includes("anti_heal"))
   );
-  return { snapshot, threats, build, picked, inventory: build.owned, allyAntiHeal, opgg: usesOpgg(snapshot.gameMode) ? opgg : null };
+  const allies=snapshot.players.filter(p=>!p.isActivePlayer&&!enemies.has(p)).map(p=>championOf(p));
+  const frontAllies=allies.filter(a=>!a.ranged && ["bruiser","tank","skirmisher"].includes(a.role)).length;
+  const physicalAllies=allies.filter(a=>a.deals==="AD" || a.role==="marksman").length;
+  return { snapshot, threats, build, picked, inventory: build.owned, allyAntiHeal, frontAllies, physicalAllies, opgg: usesOpgg(snapshot.gameMode) ? opgg : null };
 }
 
 export interface ItemScore {
@@ -179,17 +186,19 @@ function counterHits(item: CatalogItem, ctx: ItemContext): CounterHit[] {
     const share = magicOnly ? t.apDamage / 100 : 1;
     add(danger * 13 * share * guard, `Anlık hasara karşı hayatta tutar: ${names(threats, "burst")} (%${t.burst})`, true);
   }
-  if (has("spell_shield")) {
+  // Şamata'da zincirleme kontrol tek kullanımlık savunmanın değerini artırmaz.
+  const singleUseCc = ctx.snapshot.gameMode !== "aram_mayhem";
+  if (singleUseCc && has("spell_shield")) {
     add(pressure(t.hardCc, 40, 90) * 11 * guard, `Büyü kalkanı kontrolü keser: ${names(threats, "hardCc")} (%${t.hardCc})`, true);
   }
-  if (has("cleanse") || s.tenacity) {
+  if ((singleUseCc && has("cleanse")) || s.tenacity) {
     add(pressure(t.hardCc, 45, 90) * (has("cleanse") ? 14 : 8) * guard, `Kontrol etkilerini kısaltır/siler: ${names(threats, "hardCc")} (%${t.hardCc})`, true);
   }
   if (s.armor && s.armor >= 20) {
-    add((pressure(t.adDamage, 45, 85) * 16 * guard) / (1 + armorHeld / 200), `Rakip hasarının %${t.adDamage} kadarı AD: ${names(threats, "adDamage")}`, true);
+    add((pressure(t.adDamage, 45, 85) * 16 * guard) / (1 + armorHeld / 200), `AD tehdidi ${t.adDamage}/100 · ${names(threats, "adDamage")}`, true);
   }
   if (s.mr && s.mr >= 20) {
-    add((pressure(t.apDamage, 45, 85) * 16 * guard) / (1 + mrHeld / 200), `Rakip hasarının %${t.apDamage} kadarı AP: ${names(threats, "apDamage")}`, true);
+    add((pressure(t.apDamage, 45, 85) * 16 * guard) / (1 + mrHeld / 200), `AP tehdidi ${t.apDamage}/100 · ${names(threats, "apDamage")}`, true);
   }
   if (has("anti_crit") || has("as_slow")) {
     add(pressure(t.autoAttack, 30, 75) * 10, `Düz vuruşçuları zayıflatır: ${names(threats, "autoAttack")}`, true);
@@ -246,6 +255,104 @@ function synergy(item: CatalogItem, ctx: ItemContext): { value: number; reasons:
 const popularity = (item: CatalogItem, ctx: ItemContext) =>
   ctx.build.offMeta ? { value: 0, reason: undefined } : opggItemEffect(ctx.opgg, item.baseId, ctx.build.champ.name);
 
+/** ARAM'da birkaç saniye yakın kalıp normal saldırıyla yük alma fırsatı.
+ * Göreli ağırlıklar konum ölçümü veya kesin yük sayısı değildir. */
+export function heartsteelFit(ctx: ItemContext, statScore: number) {
+  const {snapshot,build}=ctx;
+  const opponents=listEnemies(snapshot);
+  const close: string[]=[];
+  let targets=0, hpCounters=0, durable=0, tanks=0;
+  for (const player of opponents) {
+    const enemy=championOf(player);
+    if (!enemy.id) continue;
+    const front=enemy.role==="tank" || enemy.role==="bruiser";
+    const reach=enemy.attackRange ?? (enemy.ranged ? 550 : 175);
+    const gear=playerItems(player).filter(isFinished);
+    const tankGear=gear.some(i=> (i.stats.hp??0)>=500 || (i.stats.armor??0)>=40 || (i.stats.mr??0)>=40);
+    const glass=gear.length && !tankGear && gear.every(i=>i.stats.ap || i.stats.lethality || i.stats.crit);
+    const contact=reach<=250 ? (glass ? 0.35 : front ? 1 : 0.65) :
+      reach<=425 && front ? 0.8 : enemy.traits.includes("dash") && enemy.role==="assassin" ? 0.4 : 0.08;
+    targets+=contact;
+    if (contact>=0.65 && tankGear) durable++;
+    if (contact>=0.65 && (tankGear || enemy.role==="tank")) tanks++;
+    if (contact>=0.65) close.push(enemy.name);
+    if (playerItems(player).some(i=>[3153,6653].includes(i.baseId))) hpCounters++;
+  }
+  const range=build.native.attackRange ?? (build.native.ranged ? 550 : 175);
+  const access=1-Math.min(0.7,Math.max(0,range-375)/350);
+  const durability=Math.min(1,build.weights.hp);
+  const planned=ctx.inventory.filter(isFinished).length-build.owned.filter(isFinished).length;
+  const minutes=snapshot.gameTime/60+planned*4;
+  const runway=Math.max(0,Math.min(1,(19-minutes)/13));
+  const converted=ctx.picked.some(a=>a.id===3063 && snapshot.gameMode==="aram_mayhem");
+  const exposure=Math.min(1,targets/3.5)*access*durability;
+  // Harcanan çatışma süresi arttıkça anlık vuruş kalır, kalıcı canın getirisi azalır.
+  const opportunity=Math.max(0,100-statScore)*0.85*exposure;
+  const hpDamage=build.champ.traits.includes("hp_stacker") && build.champ.traits.includes("shielding") && build.weights.ad>build.weights.ap;
+  const isolated=opponents.length>=4 && close.length<2;
+  const anchor=isolated && durable && hpDamage;
+  const sharedFront=build.champ.role==="bruiser" && !hpDamage && ctx.frontAllies>0 && tanks<2;
+  const value=converted ? -24 : opportunity*(0.25+0.75*runway)*(sharedFront ? 0.5 : 1)
+    - 6*(1-runway) - 4*hpCounters - 10*Math.max(0,1-targets/2)
+    + (isolated ? (anchor ? 14*runway : -14) : 0);
+  const reason=converted ? "Boğulmuşun Nefesi ilave canı zırh deşmeye çevirir" :
+    (close.length ? `Yakında kalabilecek ${close.length} rakip (${close.join(", ")})` : "Yakın temas fırsatı az") +
+    (runway>=0.65 ? " · erken yük biriktirme" : " · yük biriktirme süresi kısalıyor") +
+    (anchor ? " · dayanıklı hedef ve canla güçlenen dövüşçü" : isolated ? " · düzenli yük almak zor" : "") +
+    (hpCounters ? ` · ${hpCounters} rakipte cana bağlı hasar eşyası` : "");
+  return {value,reason,close,runway,exposure,hpCounters};
+}
+
+function mayhemFit(item: CatalogItem, ctx: ItemContext, reasons: string[]) {
+  const { champ, weights }=ctx.build;
+  const has=(t:string)=>champ.traits.includes(t);
+  const bonus=(value:number,reason:string)=>{reasons.push(reason);return value;};
+  const held=ctx.inventory.filter(isFinished);
+  switch(item.baseId) {
+    case 2501:
+    case 4633: {
+      const ad=item.baseId===2501;
+      if ((ad ? weights.ad : weights.ap)<0.7 || ctx.picked.some(a=>a.id===3063)) return 0;
+      const hp=held.reduce((n,i)=>n+(i.stats.hp??0),0);
+      if (hp<700 && !(hp>=350 && has("hp_stacker"))) return 0;
+      const gain=(hp+(item.stats.hp??0))*(ad?0.025:0.02);
+      const ramp=!ad && has("dot") && !champ.ranged ? 8 : 0;
+      return bonus(Math.min(25,gain*STAT_GOLD[ad?"ad":"ap"]/55)+ramp,`Eşyalardan ${Math.round(gain)} ilave ${ad?"AD":"AP"} (can dönüşümü)`);
+    }
+    case 3124:
+      if (has("on_hit") && weights.as>=0.7 && held.some(i=>i.passives.includes("on_hit")))
+        return bonus(22,"Tam yükte her üçüncü saldırı eldeki isabet etkilerini tekrarlar");
+      break;
+    case 3071:
+      if (!ctx.build.fullW && weights.ad>=0.7 && champ.role==="bruiser" && ctx.physicalAllies)
+        return bonus(Math.min(2,ctx.physicalAllies)*6+(has("dot")||has("on_hit")?8:0),"Zırh azaltma takımın fiziksel hasarını da artırır");
+      break;
+    case 4011:
+      if (!has("on_hit") && !has("attack_speed")) return -14;
+      break;
+    case 3107:
+      if (has("ally_support") && ctx.frontAllies) return bonus(Math.min(3,ctx.frontAllies)*5,"Ön saftaki takım arkadaşlarına alan iyileştirmesi");
+      break;
+    case 3179:
+      if (!has("stealth")) return -9;
+      break;
+    case 6698:
+      if (!champ.ranged && champ.role==="assassin" && has("dash")) return bonus(6,"Yakına girince alan hasarı");
+      break;
+    case 3031:
+      if (has("attack_speed") && !held.length && !ctx.build.totals.crit) return -8;
+      break;
+    case 3153:
+      if (has("attack_speed") && !held.length && weights.ad>=0.7 && ctx.threats.scores.tankHp>10)
+        return bonus(9*pressure(ctx.threats.scores.tankHp,10,30),"Ön hatta karşı saldırı hızı ve mevcut cana bağlı vuruş");
+      break;
+    case 3116:
+      if (has("dot") && weights.ap>=0.75 && held.some(i=>i.baseId===6653))
+        return bonus(has("hp_stacker")?22:12,"Sürekli yetenek hasarı yavaşlatmayı yeniler");
+  }
+  return 0;
+}
+
 export function scoreItem(item: CatalogItem, ctx: ItemContext): ItemScore {
   const { build } = ctx;
   const { fit, purity, top } = statFit(item, ctx);
@@ -264,7 +371,18 @@ export function scoreItem(item: CatalogItem, ctx: ItemContext): ItemScore {
   const counter = Math.min(36, counterRaw) * Math.min(1, purity / 0.6);
 
   const legendaries = legendaryCount(ctx);
-  let buildBonus = 0;
+  let buildBonus = ctx.snapshot.gameMode==="aram_mayhem" ? mayhemFit(item,ctx,reasons) : 0;
+  if (build.fullW && item.stats.hp && item.baseId!==3084) {
+    reasons.push("Full W için can ve ilave saldırı gücü");
+    // Benzer stat veriminde daha yüksek canı ayırt et.
+    buildBonus += (item.stats.hp-400) / 50;
+    if (item.baseId===3053) {
+      // Katalogda pasif AD sayısal değil. Can Simidi'nin değerini biriken canla ölçekle.
+      const hp=ctx.inventory.filter(isFinished).reduce((sum,i)=>sum+(i.stats.hp??0),0);
+      buildBonus += 8 + 12*pressure(hp,400,1400);
+      reasons.unshift("Pasiften saldırı gücü ve W kullanana kadar koruyabilecek Can Simidi kalkanı");
+    }
+  }
   if (build.weights.ap > build.weights.ad && build.weights.ap >= 0.75) {
     buildBonus += apItemFit(item, ctx, reasons);
   }
@@ -301,9 +419,14 @@ export function scoreItem(item: CatalogItem, ctx: ItemContext): ItemScore {
     // Dönüşümde gelen ilave mana, yük biriktirme süresi nedeniyle indirimli.
     const extraMana = (findItem(3040)?.stats.mana ?? 0) - (item.stats.mana ?? 0);
     buildBonus += Math.max(0, extraMana / 10) * 0.06;
+  } else if (item.baseId === 3084 && usesOpgg(ctx.snapshot.gameMode)) {
+    const stacking = heartsteelFit(ctx, 8 + fit * 52);
+    buildBonus += stacking.value;
+    reasons.unshift(stacking.reason);
   } else if (item.groups.includes("manaflow") || [3084, 6657].includes(item.baseId)) buildBonus += legendaries === 0 ? 4 : -5;
   if (!build.champ.ranged && [3085, 3094, 2523].includes(item.baseId)) buildBonus -= 30;
-  if (build.champ.ranged && (item.groups.includes("hydra") || [3084, 3053].includes(item.baseId))) buildBonus -= 10;
+  if (build.champ.ranged && (item.groups.includes("hydra") || item.baseId===3053 ||
+      (item.baseId===3084 && !usesOpgg(ctx.snapshot.gameMode)))) buildBonus -= 10;
 
   const counterReasons = hits.slice(0, 2).map((hit) => hit.reason);
   // En ağır basan gerekçe başa gelir; overlay yalnızca ilkini gösterir.
@@ -353,10 +476,10 @@ function apItemFit(item: CatalogItem, ctx: ItemContext, reasons: string[]): numb
       return 15;
     case 6655: {
       if (!champ.usesMana || sustained) return -8;
-      const need = manaNeeded && (has("mana_hungry") || has("poke"));
+      const need = manaNeeded && (has("mana_hungry") || has("poke") || (ctx.snapshot.gameMode==="aram_mayhem" && has("burst") && champ.ranged));
       if (need) reasons.push(`${champ.name} için mana ve uzaktan yetenek hasarı`);
       const paired = ctx.inventory.some(i => i.baseId === 4646);
-      return (need ? (has("mana_hungry") ? 19 : 13) : 0) + (exposed ? 5 : paired ? -12 : 0);
+      return (need ? (has("mana_hungry") ? 19 : has("burst") && !has("poke") ? 16 : 13) : 0) + (exposed ? 5 : paired ? -12 : 0);
     }
     case 4646: {
       const paired = ctx.inventory.some(i => i.baseId === 6655);
@@ -372,6 +495,16 @@ function apItemFit(item: CatalogItem, ctx: ItemContext, reasons: string[]): numb
 
 /** Şampiyonun kullanamayacağı nitelik ağırlıklı eşyaları eler (AD suikastçıya Çelikyürek vb.). */
 function isUsable(item: CatalogItem, ctx: ItemContext): boolean {
+  if(ctx.snapshot.plan?.rejected.includes(item.baseId))return false;
+  if (ctx.build.fullW && item.kind!=="boots") {
+    // W için hem azami can hem ilave AD. Sterak pasiften AD, Çelikyürek yüklerden can sağlar.
+    if (item.baseId===3084) {
+      const fit=heartsteelFit(ctx, 8 + statFit(item,ctx).fit*52);
+      return fit.value>0 && fit.close.length>0;
+    }
+    if (!item.stats.hp || (!item.stats.ad && item.baseId!==3053)) return false;
+  }
+  if (ctx.snapshot.gameMode === "aram_mayhem" && item.passives.includes("cleanse")) return false;
   if (item.groups.includes("manaflow") && ctx.build.owned.some((i) => i.baseId === 3040)) return false;
   if (item.groups.includes("manaflow") && !ctx.build.champ.usesMana) return false;
   if (item.kind === "boots") return true;
@@ -408,7 +541,8 @@ export function recommendSituationalItems(
   if (snapshot.players.length === 0) return [];
   const base = createItemContext(snapshot, picked, threats, opgg);
   const ownedBases = new Set(base.build.owned.map((i) => i.baseId));
-  const candidates = shopPool(snapshot.gameMode).filter((i) => !ownedBases.has(i.baseId) && isUsable(i, base));
+  const candidates = shopPool(snapshot.gameMode).filter((i) =>
+    !optionalOnly(i, snapshot.gameMode) && !ownedBases.has(i.baseId) && isUsable(i, base));
 
   const path: ItemRecommendation[] = [];
   let inventory = base.build.owned;
@@ -424,13 +558,15 @@ export function recommendSituationalItems(
       (i) => !i.groups.some((g) => groups.has(g)) && !(i.kind === "boots" && hasBoots)
     );
     const needsAntiHeal =
+      snapshot.gameMode !== "aram_mayhem" &&
       path.length >= 2 &&
       threats.scores.healing >= MUST_ANTI_HEAL &&
       !base.allyAntiHeal &&
       !inventory.some((i) => i.passives.includes("anti_heal"));
     const antiHeal = needsAntiHeal ? remaining.filter((i) => i.passives.includes("anti_heal")) : [];
     let best: { item: CatalogItem; result: ItemScore } | undefined;
-    for (const item of antiHeal.length > 0 ? antiHeal : remaining) {
+    const locked=snapshot.plan?.locked.map(id=>remaining.find(i=>i.baseId===id)).find(i=>i!==undefined);
+    for (const item of locked ? [locked] : antiHeal.length > 0 ? antiHeal : remaining) {
       const ctx = { ...base, inventory };
       const result = item.kind === "boots" ? scoreBoots(item, ctx) : scoreItem(item, ctx);
       if (!best || result.score > best.result.score) best = { item, result };
@@ -439,7 +575,7 @@ export function recommendSituationalItems(
     const { item, result } = best;
     const rec = toRecommendation(item, result, snapshot, base.build.owned);
     // Sıra alım sırasıdır; sonraki adım öncekinden yüksek görünmesin.
-    path.push({ ...rec, score: Math.min(path.at(-1)?.score ?? 100, rec.score) });
+    path.push({ ...rec, score: snapshot.plan?.locked.length ? rec.score : Math.min(path.at(-1)?.score ?? 100, rec.score) });
     inventory = [...inventory, item];
     remaining = remaining.filter((i) => i !== item);
   }
@@ -468,12 +604,67 @@ export function alternativeItems(
   const groups = new Set(ctx.inventory.filter(isFinished).flatMap((i) => i.groups));
   return shopPool(snapshot.gameMode)
     .filter(
-      (i) => i.kind !== "boots" && !taken.has(i.baseId) && !i.groups.some((g) => groups.has(g)) && isUsable(i, ctx)
+      (i) => i.kind !== "boots" && !optionalOnly(i, snapshot.gameMode) && !taken.has(i.baseId) && !i.groups.some((g) => groups.has(g)) && isUsable(i, ctx)
     )
     .map((item) => ({ item, result: scoreItem(item, ctx) }))
     .sort((a, b) => b.result.score - a.result.score)
     .slice(0, count)
     .map(({ item, result }) => toRecommendation(item, result, snapshot, ctx.build.owned));
+}
+
+export interface OptionalBuy {
+  itemId: number;
+  name: string;
+  cost: number;
+  purpose: string;
+  reason: string;
+}
+
+/** Alım sırasına, otomatik alıma ve koçun satın alma listesine girmez. */
+export function optionalBuys(snapshot: LiveGameSnapshot, picked: AugmentCatalogEntry[],
+  threats: ThreatProfile, path: ItemRecommendation[]) {
+  const options: OptionalBuy[] = [];
+  let note = "";
+  if (snapshot.gameMode !== "aram_mayhem" || !path.length) return { options, note };
+  const ctx = createItemContext(snapshot, picked, threats);
+  const { owned, weights, champ } = ctx.build;
+  const add = (item: CatalogItem, purpose: string, reason: string) => {
+    options.push({itemId:item.id, name:item.nameTr, cost:remainingCost(item,owned), purpose, reason});
+  };
+  const t = threats.scores;
+  if (t.healing >= 40 || threats.sources.healing.length >= 2) {
+    if (owned.some(i => i.passives.includes("anti_heal"))) note = "Ağır Yara sende var.";
+    else if (ctx.allyAntiHeal) note = "Takım arkadaşında Ağır Yara var. Önceliği kendi dizilimine verebilirsin.";
+    else {
+      const id = champ.role === "tank" ? 3076 : weights.ap > weights.ad ? 3916 : 3123;
+      const part = findItem(id);
+      if (part && !snapshot.plan?.rejected.includes(part.baseId)) add(part, "İyileşmeyi azaltmak için",
+        `Takımda Ağır Yara yok. ${names(threats,"healing")} sık iyileşiyor. ` +
+        (id === 3076 ? "Sana normal saldırıyla vuranlara uygular." :
+         id === 3916 ? "Büyü hasarıyla uygula. Morello’ya tamamlamak şart değil." : "Fiziksel hasarla uygula."));
+    }
+  }
+  const excluded = new Set([...owned.map(i=>i.baseId), ...path.map(r=>findItem(r.itemId)?.baseId)]);
+  const groups = new Set(owned.filter(isFinished).flatMap(i=>i.groups));
+  const candidates = shopPool(snapshot.gameMode).filter(i => i.kind !== "boots" && !excluded.has(i.baseId)
+    && !optionalOnly(i,snapshot.gameMode) && !i.groups.some(g=>groups.has(g)) && isUsable(i,ctx));
+  const needs: [number,string,string,(i:CatalogItem)=>boolean][] = [
+    [t.shielding, "Kalkanları zayıflatmak için", names(threats,"shielding"), i=>i.passives.includes("anti_shield")],
+    [t.burst, "Ani hasardan korunmak için", names(threats,"burst"), i=>i.passives.some(p=>["stasis","lifeline","anti_burst"].includes(p))],
+    [t.tankHp, "Can biriktirenlere karşı", names(threats,"tankHp"), i=>i.passives.includes("anti_tank")],
+    [t.autoAttack, "Normal saldırıları yavaşlatmak için", names(threats,"autoAttack"), i=>i.passives.includes("as_slow")],
+    [t.apDamage, "Büyü hasarına karşı", names(threats,"apDamage"), i=>(i.stats.mr??0)>=25],
+    [t.adDamage, "Fiziksel hasara karşı", names(threats,"adDamage"), i=>(i.stats.armor??0)>=25],
+  ];
+  for (const [pressure,goal,targets,match] of needs.sort((a,b)=>b[0]-a[0])) {
+    if (options.length >= 2) break;
+    if (pressure < 35) continue;
+    const best = candidates.filter(i=>match(i) && !options.some(o=>o.itemId===i.id))
+      .map(item=>({item,result:scoreItem(item,ctx)}))
+      .sort((a,b)=>b.result.score-a.result.score)[0];
+    if (best) add(best.item, goal, `Özellikle ${targets} seni zorluyorsa değerlendirebilirsin.`);
+  }
+  return { options, note };
 }
 
 function toRecommendation(

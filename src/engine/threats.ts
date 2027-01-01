@@ -46,15 +46,41 @@ export function fedMultiplier(p: LivePlayer): number {
   return 1;
 }
 
-/** Tek bir rakibin her başlıktaki 0-1 arası tehdidi: şampiyon kiti + satın aldığı eşyalar. */
-function enemyContribution(champ: ChampionMeta, items: CatalogItem[]) {
+/** Yalnız güncel envanter. Hız, mana ve uyarlanabilir kuvvet iki yönde de kullanılabilir. */
+export function observedBuild(items: CatalogItem[]) {
+  let ad=0, ap=0, tank=0, support=0, completed=false;
+  for (const item of items) {
+    if (item.kind==="boots") continue;
+    const s=item.stats;
+    const a=(s.ad??0)*STAT_GOLD.ad + (s.lethality??0)*STAT_GOLD.lethality +
+      (s.armorPen??0)*STAT_GOLD.armorPen + (s.crit??0)*STAT_GOLD.crit;
+    const m=(s.ap??0)*STAT_GOLD.ap + (s.magicPen??0)*STAT_GOLD.magicPen + (s.magicPenPct??0)*STAT_GOLD.magicPenPct;
+    if ((item.kind==="legendary" || item.kind==="prismatic") && a+m>0) completed=true;
+    ad+=a;
+    ap+=m;
+    tank+=(s.hp??0)*STAT_GOLD.hp+(s.armor??0)*STAT_GOLD.armor+(s.mr??0)*STAT_GOLD.mr;
+    support+=(s.healPower??0)*150;
+  }
+  const total=ad+ap;
+  // Bir küçük parça yönü kesinleştirmez. Kayıp Cilt veya Kazma düzeyinde varsayım kalkar.
+  const confidence=completed ? 1 : clamp01(total/800);
+  const offense=confidence<1 ? undefined : ad>2*ap ? "AD" : ap>2*ad ? "AP" : "Karma";
+  const label=support>=800 && support>=Math.max(tank,total) ? "Destek" :
+    tank>=800 && tank>total ? "Tank" : offense;
+  return {label,offense,confidence,total,adShare:total ? ad/total : 0};
+}
+
+function enemyContribution(champ: ChampionMeta, items: CatalogItem[], build: ReturnType<typeof observedBuild>) {
   const has = (t: string) => champ.traits.includes(t);
   const sum = (key: "ad" | "ap" | "hp" | "armor" | "mr" | "crit" | "as" | "lifesteal" | "omnivamp" | "lethality" | "healPower") =>
     items.reduce((acc, i) => acc + (i.stats[key] ?? 0), 0);
   const passives = (...tags: string[]) => items.filter((i) => tags.some((t) => i.passives.includes(t))).length;
 
-  const frontline = champ.role === "tank" ? 0.5 : champ.role === "bruiser" ? 0.3 : 0;
-  const attacker =
+  // AD/AP yönü ve ön safta kalabilme ayrı. Yakın dövüşçü hasarla birlikte direnç de alabilir.
+  const durableMelee = !champ.ranged && (sum("armor")+sum("mr")>=40 || sum("hp")>=400);
+  const frontline = build.label==="Tank" ? 0.5 : durableMelee ? 0.3 : build.label ? 0 :
+    champ.role === "tank" ? 0.5 : champ.role === "bruiser" ? 0.3 : 0;
+  const attacker = build.offense==="AP" && !has("on_hit") && !has("attack_speed") ? 0.05 :
     champ.role === "marksman" ? 0.8 : has("attack_speed") || has("on_hit") ? 0.65 : champ.role === "bruiser" ? 0.3 : 0.05;
 
   return {
@@ -69,17 +95,14 @@ function enemyContribution(champ: ChampionMeta, items: CatalogItem[]) {
   };
 }
 
-/** Rakibin hasar bölüşümü; AP Kai'Sa gibi sapmaları satın aldığı eşyalar belirler. */
-function damageSplit(champ: ChampionMeta, items: CatalogItem[]): { ad: number; ap: number } {
-  let ad = champ.deals === "AD" ? 1 : champ.deals === "AP" ? 0 : 0.5;
-  const adGold = items.reduce((s, i) => s + (i.stats.ad ?? 0) * STAT_GOLD.ad + (i.stats.lethality ?? 0) * STAT_GOLD.lethality, 0);
-  const apGold = items.reduce((s, i) => s + (i.stats.ap ?? 0) * STAT_GOLD.ap, 0);
-  const total = adGold + apGold;
-  if (total > 0) {
-    const trust = Math.min(0.7, total / 6000);
-    ad = ad * (1 - trust) + (adGold / total) * trust;
-  }
-  const weight =
+/** Dizilimden türetilen tehdit ağırlığı, ölçülen fiziksel/büyü hasarı değildir. */
+function damageSplit(champ: ChampionMeta, build: ReturnType<typeof observedBuild>) {
+  const prior = champ.deals === "AD" ? 1 : champ.deals === "AP" ? 0 : 0.5;
+  const {confidence,adShare,total}=build;
+  const ad = prior*(1-confidence)+adShare*confidence;
+  // Defenses affect durability. Buying pure armor/MR must not redistribute
+  // offensive power across the enemy team or erase observed offensive items.
+  const weight = build.offense ? 1 :
     champ.role === "tank" ? 0.45 : champ.role === "enchanter" ? 0.35 : champ.role === "bruiser" ? 0.85 : 1;
   const itemPower = 1 + Math.min(0.6, total / 10000);
   return { ad: ad * weight * itemPower, ap: (1 - ad) * weight * itemPower };
@@ -100,7 +123,8 @@ export function analyzeEnemyThreats(snapshot: LiveGameSnapshot, focusIds: string
     const champ = championOf(player);
     const items = playerItems(player);
     const fed = fedMultiplier(player);
-    return { player, champ, fed, parts: enemyContribution(champ, items), split: damageSplit(champ, items) };
+    const build=observedBuild(items);
+    return { player, champ, fed, parts: enemyContribution(champ, items,build), split: damageSplit(champ, build) };
   });
 
   for (const key of THREAT_KEYS) {
@@ -159,8 +183,8 @@ export function analyzeEnemyThreats(snapshot: LiveGameSnapshot, focusIds: string
   tag("mrStack", 40, "Rakip Büyü Direnci Kasıyor");
   tag("burst", 55, "Yüksek Anlık Hasar");
   tag("hardCc", 55, "Ağır Kitle Kontrol");
-  tag("apDamage", 65, "Hasar Ağırlıklı AP");
-  tag("adDamage", 65, "Hasar Ağırlıklı AD");
+  tag("apDamage", 65, "AP ağırlıklı tehdit");
+  tag("adDamage", 65, "AD ağırlıklı tehdit");
 
   return { scores, sources, fragile, enemyCount: enemies.length, fedThreats, summaryTags };
 }

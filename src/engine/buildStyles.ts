@@ -18,6 +18,13 @@ const isAp = (c: ChampionMeta) => c.damage === "AP" || (c.damage === "Tank" && c
 const usesAd = (c: ChampionMeta) => c.damage === "Hybrid" || !isAp(c);
 
 export const BUILD_STYLES: Record<Exclude<BuildStyle, "auto">, StyleRule> = {
+  full_w: {
+    label: "Full W · Can + AD",
+    role: "bruiser",
+    damage: () => "AD",
+    weights: { hp: 1.2, ad: 1.2, haste: 0.55, as: 0.1, armor: 0.15, mr: 0.15, armorPen: 0, lethality: 0 },
+    fits: c => c.key === "sett",
+  },
   ad: {
     label: "AD",
     role: "skirmisher",
@@ -82,6 +89,7 @@ export interface StyleOption {
 /** Yatkınlık sıralamayı belirler, oyuncunun seçimini kısıtlamaz. */
 export function styleOptions(champ: ChampionMeta): StyleOption[] {
   const options = Object.entries(BUILD_STYLES)
+    .filter(([id, rule]) => id !== "full_w" || rule.fits(champ))
     .map(([id, rule]) => ({ id: id as BuildStyle, label: rule.label, fits: rule.fits(champ) }));
   return [{ id: "auto", label: "Otomatik", fits: true }, ...options.sort((a, b) => Number(b.fits) - Number(a.fits))];
 }

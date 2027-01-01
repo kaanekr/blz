@@ -464,7 +464,7 @@ mod win {
             }
             if tick % 6 == 0 || pressed[0] {
                 // Alt-Tab yapınca pencereler masaüstünde asılı kalmasın.
-                let playing = game_window().map_or(true, |g| g == foreground || is_ours(foreground));
+                let playing = game_window().is_some_and(|g| g == foreground || is_ours(foreground));
                 let (hud_on, cards_on) = {
                     let s = shared.lock().unwrap();
                     (s.hud_wanted && playing, s.tracker.is_open() && playing)
@@ -502,11 +502,15 @@ mod win {
                 let s = shared.lock().unwrap();
                 (s.index.clone(), s.ability_index.clone(), s.auto, s.tracker.is_open())
             };
+            if !manual && !auto && !open {continue;}
             let game = game_window();
+            if !manual && (game.is_none() || !auto) {
+                if open {shared.lock().unwrap().tracker=CardTracker::default();}
+                continue;
+            }
             let in_front = game.is_some_and(|g| g == unsafe { GetForegroundWindow() });
             // Oyun önde değilken ekranda ne varsa ona bakılmaz.
-            // Oyun kapandıysa açık kalan rozetler için kapanana kadar bakılır.
-            let due = (in_front && (auto || open)) || (game.is_none() && open);
+            let due = in_front && auto;
             if index.is_empty() || !(manual || due) {
                 continue;
             }

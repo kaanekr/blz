@@ -9,10 +9,12 @@ import {
 } from "../types/game";
 import { fitOverlayHeight, rememberOverlayPosition } from "../services/tauriBridge";
 import { GRADE_STYLE } from "./grades";
+import type { OptionalBuy } from "../engine/items";
 import { BoundSlotPicker } from "./BoundSlotPicker";
 import { AbilitySlot, BoundSlotMap, findBoundEntryForAugment } from "../engine/boundSlotState";
 
 interface OverlayViewProps {
+  situational?: { options: OptionalBuy[]; note: string };
   snapshot: LiveGameSnapshot;
   threats: ThreatProfile;
   items: ItemRecommendation[];
@@ -38,6 +40,7 @@ interface OverlayViewProps {
 const LABEL = "text-[11px] font-semibold text-zinc-400";
 
 export const OverlayView: React.FC<OverlayViewProps> = ({
+  situational,
   snapshot,
   threats,
   items,
@@ -154,7 +157,7 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
                 return (
                   <div key={rec.augment.id} data-augment-id={rec.augment.id} data-rank-index={i}
                     data-physical-slot={physicalSlotIndex}
-                    className={`rounded-md px-1.5 py-1 ${i === 0 ? "bg-amber-500/10" : ""}`}>
+                    className={`rounded-md px-1.5 py-1 ${rec.score>0 && rec.score===augments[0].score ? "bg-amber-500/10" : ""}`}>
                     <div className="flex items-center gap-2">
                       <button type="button" disabled={locked} aria-expanded={expanded}
                         onClick={() => setDetailId(expanded ? null : rec.augment.id)}
@@ -162,7 +165,7 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
                         <span className={`min-w-9 shrink-0 rounded border px-1 text-center text-sm font-bold tabular-nums ${GRADE_STYLE[rec.grade]}`}>
                           {rec.score}
                         </span>
-                        <span className={`min-w-0 text-xs font-semibold [overflow-wrap:anywhere] ${i === 0 ? "text-amber-200" : ""}`}>
+                        <span className={`min-w-0 text-xs font-semibold [overflow-wrap:anywhere] ${rec.score>0 && rec.score===augments[0].score ? "text-amber-200" : ""}`}>
                           {rec.augment.nameTr} {!locked && (expanded ? "▴" : "▾")}
                         </span>
                       </button>
@@ -217,6 +220,15 @@ export const OverlayView: React.FC<OverlayViewProps> = ({
           </section>
         )}
 
+        {situational && (situational.options.length > 0 || situational.note) && (
+          <section className="space-y-1 border-t border-zinc-800 pt-2 text-[11px]">
+            <div className="font-semibold text-teal-300">Duruma göre alternatifler</div>
+            {situational.note && <p className="text-zinc-400">{situational.note}</p>}
+            {situational.options.map(o=><p key={o.itemId} className="text-zinc-300">
+              {o.purpose} · <strong>{o.name}</strong> ({o.cost}g)
+            </p>)}
+          </section>
+        )}
         {threats.summaryTags.length > 0 && (
           <p className="text-[11px] leading-snug text-rose-200">{threats.summaryTags.slice(0, 3).join(" · ")}</p>
         )}

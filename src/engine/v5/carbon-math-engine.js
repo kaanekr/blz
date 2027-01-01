@@ -153,7 +153,7 @@
           sumMr += baseMr + 65;
           sumHp += avgMaxHp + 1100;
           knownBuilds++;
-        } else if (b === "Full AP" || b === "Full AD" || b === "Aşırı İyileştirme / Destek") {
+        } else if (b === "Full AP" || b === "Full AD" || b === "Karma" || b === "Aşırı İyileştirme / Destek") {
           sumAr += baseArmor + 12;
           sumMr += baseMr + 8;
           sumHp += avgMaxHp + 120;

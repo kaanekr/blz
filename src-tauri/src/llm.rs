@@ -45,7 +45,7 @@ pub fn parse_agy_json_output(stdout: &str) -> Option<String> {
 
 pub async fn list_agy_models() -> Vec<String> {
     let mut cmd = Command::new("agy");
-    cmd.arg("models").current_dir(std::env::temp_dir());
+    cmd.arg("models").kill_on_drop(true).current_dir(std::env::temp_dir());
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
@@ -116,6 +116,7 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
         Ok(Err(e)) => {
             return LlmAdviceResponse {
                 ok: false,
+                usage: None,
                 advice: String::new(),
                 error: Some(format!("agy CLI calistirilamadi (PATH'te mi?): {}", e)),
             };
@@ -123,6 +124,7 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
         Err(_) => {
             return LlmAdviceResponse {
                 ok: false,
+                usage: None,
                 advice: String::new(),
                 error: Some("Koç 45 saniyede yanıt vermedi. Yerel öneriler geçerli.".to_string()),
             };
@@ -135,6 +137,7 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
     if !output.status.success() {
         return LlmAdviceResponse {
             ok: false,
+            usage: None,
             advice: String::new(),
             error: Some(format!(
                 "agy CLI hata kodu {}: {}",
@@ -147,11 +150,13 @@ async fn run_agy_bridge(model: &str, prompt: &str) -> LlmAdviceResponse {
     match parse_agy_json_output(&stdout) {
         Some(advice) => LlmAdviceResponse {
             ok: true,
+            usage: None,
             advice,
             error: None,
         },
         None => LlmAdviceResponse {
             ok: false,
+            usage: None,
             advice: String::new(),
             error: Some("AGY Bridge bos yanit dondurdu.".to_string()),
         },
@@ -166,6 +171,7 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
     if req.api_key.trim().is_empty() && req.provider != "ollama" {
         return LlmAdviceResponse {
             ok: false,
+            usage: None,
             advice: String::new(),
             error: Some("LLM API anahtari girilmemis.".to_string()),
         };
@@ -174,6 +180,7 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
     let Ok(client) = Client::builder().timeout(Duration::from_secs(40)).build() else {
         return LlmAdviceResponse {
             ok: false,
+            usage: None,
             advice: String::new(),
             error: Some("HTTP istemcisi olusturulamadi.".to_string()),
         };
@@ -209,6 +216,7 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
                 if !resp.status().is_success() {
                     return LlmAdviceResponse {
                         ok: false,
+                        usage: None,
                         advice: String::new(),
                         error: Some(format!("Gemini API hatasi: {}", resp.status())),
                     };
@@ -223,12 +231,14 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
                             .to_string();
                         LlmAdviceResponse {
                             ok: !text.is_empty(),
+                            usage: json.get("usageMetadata").or_else(||json.get("usage")).cloned(),
                             advice: text,
                             error: None,
                         }
                     }
                     Err(e) => LlmAdviceResponse {
                         ok: false,
+                        usage: None,
                         advice: String::new(),
                         error: Some(format!("Gemini JSON hatasi: {}", e)),
                     },
@@ -236,6 +246,7 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
             }
             Err(e) => LlmAdviceResponse {
                 ok: false,
+                usage: None,
                 advice: String::new(),
                 error: Some(format!("Gemini baglanti hatasi: {}", e)),
             },
@@ -284,6 +295,7 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
                 if !resp.status().is_success() {
                     return LlmAdviceResponse {
                         ok: false,
+                        usage: None,
                         advice: String::new(),
                         error: Some(format!("LLM API hatasi: {}", resp.status())),
                     };
@@ -298,12 +310,14 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
                             .to_string();
                         LlmAdviceResponse {
                             ok: !text.is_empty(),
+                            usage: json.get("usageMetadata").or_else(||json.get("usage")).cloned(),
                             advice: text,
                             error: None,
                         }
                     }
                     Err(e) => LlmAdviceResponse {
                         ok: false,
+                        usage: None,
                         advice: String::new(),
                         error: Some(format!("LLM JSON hatasi: {}", e)),
                     },
@@ -311,6 +325,7 @@ pub async fn fetch_llm_advice(req: LlmAdviceRequest) -> LlmAdviceResponse {
             }
             Err(e) => LlmAdviceResponse {
                 ok: false,
+                usage: None,
                 advice: String::new(),
                 error: Some(format!("LLM baglanti hatasi: {}", e)),
             },

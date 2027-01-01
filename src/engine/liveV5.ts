@@ -1,6 +1,6 @@
 import "./v5Runtime.js";
 import { recommendAugments } from "./augments";
-import { activePlayer, championOf, listEnemies } from "./threats";
+import { activePlayer, championOf, listEnemies, observedBuild, playerItems } from "./threats";
 import { lookupChampion } from "../data/championProfiles";
 import { findItem } from "../data/itemCatalog";
 import { manualPath } from "./buildStyles";
@@ -9,6 +9,8 @@ import type { AugmentCatalogEntry, AugmentRecommendation, LiveGameSnapshot } fro
 export type BoundSlots = Record<number, "Q" | "W" | "E" | "R">;
 interface V5Card { id: number; apiName?: string; nameTr: string; nameEn: string }
 interface V5Result {
+  confidence?:string;formulaMode?:string;scoreRange?:number[];
+  activeCombos?:{label:string;evidence?:string}[];antiHits?:{label:string}[];
   id: number; score: number; grade: string; summary?: string; mathLines?: string[]; eligible?: boolean;
   descTr?: string; workingAbilities?: string[];
 }
@@ -81,8 +83,14 @@ export function recommendLiveV5(
     const enemies = listEnemies(snapshot);
     const ranked = v5.rank({ champ, path, buildStyle: snapshot.buildStyle, level: player.level, minutes: snapshot.gameTime / 60, gold: snapshot.currentGold,
       items: player.items.map((i) => i.itemId), ownedAugments: picked.filter((p) => matches(p, v5)).map((p) => p.id),
-      boundSlots, offers, enemies: enemies.map((p) => championKey(championOf(p).key, v5) ?? ""),
-      enemyBuilds: enemies.map((p) => observedPath(snapshot, p) ?? "Bilinmiyor") });
+      boundSlots, offers, allies:snapshot.players.filter(p=>!p.isActivePlayer&&!enemies.includes(p)).map(p=>championOf(p).key),
+      enemies: enemies.map((p) => championKey(championOf(p).key, v5) ?? ""),
+      enemyBuilds: enemies.map((p) => {
+        const label=observedBuild(playerItems(p)).label;
+        if (!label) return "Bilinmiyor";
+        if (label==="Destek") return "Aşırı İyileştirme / Destek";
+        return label==="Karma" ? label : "Full "+label;
+      }) });
     if (ranked.champ !== champ || offers.some((id) => !ranked.results.some((r) => r.id === id && Number.isFinite(r.score)))) return legacy();
     const byId = new Map(ranked.results.map((r) => [r.id, r]));
     return original().map((old): AugmentRecommendation => {
@@ -98,13 +106,20 @@ export function recommendLiveV5(
       const abilities = r.workingAbilities?.filter(a => a !== "Genel Kit / Normal Saldırı");
       const summary = r.summary || "Canlı maç değerlendirmesi";
       const reasons = [`V5 · ${unbound ? "Puan tahmini. Karttaki Q, W, E veya R'yi seç." : summary}`];
+      const evidence=unbound?"Yuva eksik":r.formulaMode==="bilgisi_yetersiz"||r.confidence==="belirsiz"?"Veri sınırlı":
+        r.confidence==="kaynakla_dogrulanmis"&&r.formulaMode==="gercek_formul"?"Kaynaklı formül":"Tahmini";
+      if(!unbound&&r.scoreRange?.length===2&&r.scoreRange[0]<=score&&score<=r.scoreRange[1]){
+        reasons.push("Model aralığı "+r.scoreRange.join("–")+" · kazanma olasılığı değildir.");
+      }
+      for(const pair of r.activeCombos??[])reasons.push((pair.evidence==="kaynakla_dogrulanmis"?"Sinerji":"Olası sinerji")+" · "+pair.label);
+      for(const pair of r.antiHits??[])reasons.push("Çakışma · "+pair.label);
       if (unbound) reasons.push(summary);
       else if (abilities?.length) reasons.push(`İlgili yetenekler · ${abilities.join(", ")}`);
       for (const line of r.mathLines ?? []) {
         if (!line || line === "AramHex verisinde yok.") continue;
         reasons.push(line.replace("Rakip savunması bilinmiyor; sv ", "Direnç tahmini, seviye "));
       }
-      return { augment, score, grade, reasons: [...new Set(reasons)] };
-    }).sort((a, b) => b.score - a.score);
+      return { augment, score, grade, evidence, reasons: [...new Set(reasons)] };
+    }).sort((a, b) => b.score - a.score || a.augment.id-b.augment.id);
   } catch { return legacy(); }
 }
