@@ -1,4 +1,4 @@
-//! update-game-data.mjs: Data Dragon + CommunityDragon verisinden crates/blz-core/data/*.json üretir.
+//! data-update: Data Dragon + CommunityDragon verisinden crates/blz-core/data/*.json üretir.
 //! Her LoL yamasından sonra çalıştır.
 use crate::util::*;
 use fancy_regex::{Captures, Regex};

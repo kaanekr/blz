@@ -1,4 +1,4 @@
-//! Uygulama durumu ve pencereler (`App.tsx`). Etkiler React'teki bağımlılık listeleriyle aynı anlarda çalışır;
+//! Uygulama durumu ve pencereler. Etkiler React'teki bağımlılık listeleriyle aynı anlarda çalışır;
 //! pahalı öneri hesapları `Memo` ile tutulur.
 use crate::archive::append_tick;
 use crate::bridge::{self, ScoutTarget, SelectionState};
@@ -17,6 +17,7 @@ use crate::components::spell_panel::SpellPanel;
 use crate::components::threat_meter::ThreatMeter;
 use crate::components::training_panel::TrainingPanel;
 use crate::icons::{Activity, FlaskConical, Layers, Radio, Settings};
+use crate::keyed_for::KeyedFor;
 use crate::storage::{self, load_build_style, load_json_storage, save_build_style};
 use crate::training::{use_training, Training};
 use crate::{hooks, hooks::set_if_changed};
@@ -1591,115 +1592,108 @@ fn left_column(state: State) -> impl IntoView {
     let mayhem = Memo::new(move |_| state.active_snapshot.with(|s| s.game_mode == GameMode::AramMayhem));
     let has_cards = Memo::new(move |_| state.augment_recs.with(|r| !r.is_empty()));
     view! {
-        // Left Column: Threat analysis + Augment Engine
-        <section class="space-y-4 lg:col-span-7">
-            {move || {
-                simulating.get()
-                    .then(|| {
-                        view! {
-                            <SimulationPanel
-                                snapshot=state.sim_snapshot
-                                decisions=state.decisions
-                                message=state.sim_message
-                                on_start=Callback::new(move |(mode, champion, rivals): (GameMode, String, Vec<String>)| {
-                                    state.start_simulation(mode, &champion, &rivals)
-                                })
-                                on_advance=Callback::new(move |seconds| {
-                                    state.sim_message.set(String::new());
-                                    let mut current = state.sim_snapshot.get_untracked();
-                                    current.learned = None;
-                                    state.sim_snapshot.set(advance(&current, seconds));
-                                })
-                                on_deal=Callback::new(move |()| {
-                                    let count = state.card_count.get_untracked();
-                                    let cards = state
-                                        .mode_catalog
-                                        .with_untracked(|catalog| {
-                                            state.picked_ids.with_untracked(|picked| {
-                                                deal_cards(catalog, picked, &mut js_sys::Math::random, count)
-                                            })
-                                        });
-                                    state.sim_message.set(if cards.is_empty() { "Bu modda eklenti yok.".into() } else { String::new() });
-                                    state.update_selection(|s| s.offered_ids = cards);
-                                })
-                                on_buy=Callback::new(move |item| state.simulated_buy(Some(item)))
-                                on_remove_item=Callback::new(move |id| {
-                                    let next = state.sim_snapshot.with_untracked(|s| remove_item(s, id));
-                                    state.sim_snapshot.set(next);
-                                })
-                            />
-                        }
-                    })
-            }}
+            // Left Column: Threat analysis + Augment Engine
+            <section class="space-y-4 lg:col-span-7">
+                {move || {
+                    simulating.get()
+                        .then(|| {
+                            view! {
+                                <SimulationPanel
+                                    snapshot=state.sim_snapshot
+                                    decisions=state.decisions
+                                    message=state.sim_message
+                                    on_start=Callback::new(move |(mode, champion, rivals): (GameMode, String, Vec<String>)| {
+                                        state.start_simulation(mode, &champion, &rivals)
+                                    })
+                                    on_advance=Callback::new(move |seconds| {
+                                        state.sim_message.set(String::new());
+                                        let mut current = state.sim_snapshot.get_untracked();
+                                        current.learned = None;
+                                        state.sim_snapshot.set(advance(&current, seconds));
+                                    })
+                                    on_deal=Callback::new(move |()| {
+                                        let count = state.card_count.get_untracked();
+                                        let cards = state
+                                            .mode_catalog
+                                            .with_untracked(|catalog| {
+                                                state.picked_ids.with_untracked(|picked| {
+                                                    deal_cards(catalog, picked, &mut js_sys::Math::random, count)
+                                                })
+                                            });
+                                        state.sim_message.set(if cards.is_empty() { "Bu modda eklenti yok.".into() } else { String::new() });
+                                        state.update_selection(|s| s.offered_ids = cards);
+                                    })
+                                    on_buy=Callback::new(move |item| state.simulated_buy(Some(item)))
+                                    on_remove_item=Callback::new(move |id| {
+                                        let next = state.sim_snapshot.with_untracked(|s| remove_item(s, id));
+                                        state.sim_snapshot.set(next);
+                                    })
+                                />
+                            }
+                        })
+                }}
 
-            {move || {
-                waiting.get()
-                    .then(|| {
-                        view! {
-                            <SpellPanel
-                                select=Signal::derive(move || state.lcu.with(|l| l.as_ref().and_then(|l| l.champ_select.clone())))
-                                mode=Signal::derive(move || state.lcu.with(|l| l.as_ref().map(|l| l.game_mode).unwrap_or_default()))
-                            />
-                        }
-                    })
-            }}
+                {move || {
+                    waiting.get()
+                        .then(|| {
+                            view! {
+                                <SpellPanel
+                                    select=Signal::derive(move || state.lcu.with(|l| l.as_ref().and_then(|l| l.champ_select.clone())))
+                                    mode=Signal::derive(move || state.lcu.with(|l| l.as_ref().map(|l| l.game_mode).unwrap_or_default()))
+                                />
+                            }
+                        })
+                }}
 
-            <ThreatMeter
-                profile=state.threats
-                enemies=state.enemies
-                focus_ids=state.focus_ids
-                on_toggle_focus=Callback::new(move |id| state.toggle_focus(id))
-                on_clear_focus=Callback::new(move |()| state.update_selection(|s| s.focus_ids.clear()))
-            />
+                <ThreatMeter
+                    profile=state.threats
+                    enemies=state.enemies
+                    focus_ids=state.focus_ids
+                    on_toggle_focus=Callback::new(move |id| state.toggle_focus(id))
+                    on_clear_focus=Callback::new(move |()| state.update_selection(|s| s.focus_ids.clear()))
+                />
 
-            {move || mayhem.get().then(|| mayhem_path(state))}
-            {move || {
-                state.coach_match.track();
-                has_cards.get()
-                    .then(|| {
-                        view! {
-                            <ReviewButton
-                                kind=ReviewKind::Augment
-                                capture=Callback::new(move |()| state.capture_review(ReviewKind::Augment))
-                            />
-                        }
-                    })
-            }}
-            <AugmentAdvisor
-                card_count=Signal::derive(move || state.card_count.get().max(state.offered_ids.with(Vec::len)))
-                bound_slots=state.bound_slots
-                on_select_bound_slot=Callback::new(move |(index, id, slot)| state.select_bound_slot(index, id, slot))
-                catalog=state.mode_catalog
-                offered_ids=state.offered_ids
-                picked_augments=state.picked_augments
-                recommendations=state.augment_recs
-                scanning=state.scanning
-                auto_scan=state.auto_scan
-                last_scan=state.last_scan
-                scan_error=state.scan_error
-                on_scan_now=Callback::new(move |()| state.scan_now())
-                on_toggle_auto_scan=Callback::new(move |()| state.toggle_auto_scan())
-                on_set_offered_slot=Callback::new(move |(index, id)| state.set_offered_slot(index, id))
-                on_pick_augment=Callback::new(move |augment| state.pick_augment(augment))
-                on_remove_picked=Callback::new(move |id| state.remove_picked(id))
-            />
+                {move || mayhem.get().then(|| mayhem_path(state))}
+                <KeyedFor each=move || has_cards.get().then(|| state.coach_match.get()) key=String::clone let(_)>
+    <ReviewButton
+                                    kind=ReviewKind::Augment
+                                    capture=Callback::new(move |()| state.capture_review(ReviewKind::Augment))
+                                />
+    </KeyedFor>
+                <AugmentAdvisor
+                    card_count=Signal::derive(move || state.card_count.get().max(state.offered_ids.with(Vec::len)))
+                    bound_slots=state.bound_slots
+                    on_select_bound_slot=Callback::new(move |(index, id, slot)| state.select_bound_slot(index, id, slot))
+                    catalog=state.mode_catalog
+                    offered_ids=state.offered_ids
+                    picked_augments=state.picked_augments
+                    recommendations=state.augment_recs
+                    scanning=state.scanning
+                    auto_scan=state.auto_scan
+                    last_scan=state.last_scan
+                    scan_error=state.scan_error
+                    on_scan_now=Callback::new(move |()| state.scan_now())
+                    on_toggle_auto_scan=Callback::new(move |()| state.toggle_auto_scan())
+                    on_set_offered_slot=Callback::new(move |(index, id)| state.set_offered_slot(index, id))
+                    on_pick_augment=Callback::new(move |augment| state.pick_augment(augment))
+                    on_remove_picked=Callback::new(move |id| state.remove_picked(id))
+                />
 
-            <LobbyScout
-                riot_settings=state.riot_settings
-                reports=state.scout_reports
-                loading=state.scout_loading
-                error=state.scout_error
-                on_scout_current_lobby=Callback::new(move |()| state.scout_current_lobby())
-                on_scout_single_id=Callback::new(move |id| state.scout_single(id))
-                on_open_settings=Callback::new(move |()| state.settings_open.set(true))
-            />
+                <LobbyScout
+                    riot_settings=state.riot_settings
+                    reports=state.scout_reports
+                    loading=state.scout_loading
+                    error=state.scout_error
+                    on_scout_current_lobby=Callback::new(move |()| state.scout_current_lobby())
+                    on_scout_single_id=Callback::new(move |id| state.scout_single(id))
+                    on_open_settings=Callback::new(move |()| state.settings_open.set(true))
+                />
 
-            {move || {
-                state.coach_match.track();
-                coach_panel(state)
-            }}
-        </section>
-    }
+                <KeyedFor each=move || [state.coach_match.get()] key=String::clone let(_)>
+    {coach_panel(state)}
+    </KeyedFor>
+            </section>
+        }
 }
 
 fn mayhem_path(state: State) -> impl IntoView {
@@ -1800,51 +1794,45 @@ fn right_column(state: State, training: Training) -> impl IntoView {
         options: state.plan_options.into(),
     };
     view! {
-        // Right Column: Situational Item Advisor
-        <section class="lg:col-span-5">
-            {move || {
-                state.coach_match.track();
-                has_items.get()
-                    .then(|| {
-                        view! {
-                            <ReviewButton
-                                kind=ReviewKind::Item
-                                capture=Callback::new(move |()| state.capture_review(ReviewKind::Item))
-                            />
-                        }
-                    })
-            }}
-            <ItemAdvisor
-                planning=planning
-                situational=state.situational
-                items=state.item_recs
-                build_profile=state.build
-                build_style=state.build_style
-                on_change_style=Callback::new(move |style| state.change_style(style))
-                has_players=Signal::derive(move || state.active_snapshot.with(|s| !s.players.is_empty()))
-                data_status=state.opgg_status
-                current_gold=Signal::derive(move || state.active_snapshot.with(|s| s.current_gold))
-                export_message=state.export_msg
-                exporting=state.exporting
-                on_export_to_lcu=Callback::new(move |()| state.export_item_set())
-                on_buy=Signal::derive(move || state.use_simulation.get().then_some(buy))
-            />
-            <ReplayPanel
-                error=state.archive_error
-                playing=Signal::derive(move || state.live_snapshot.with(|s| s.as_ref().is_some_and(|s| s.connected)))
-            />
-            <div class="mt-4">
-                <TrainingPanel
-                    data=training.data
-                    model=training.model
-                    can_auto_sync=Signal::derive(move || {
-                        state.view == View::Main && state.lcu.with(|l| l.as_ref().is_some_and(|l| l.connected))
-                            && !state.live_snapshot.with(|s| s.as_ref().is_some_and(|s| s.connected))
-                    })
+            // Right Column: Situational Item Advisor
+            <section class="lg:col-span-5">
+                <KeyedFor each=move || has_items.get().then(|| state.coach_match.get()) key=String::clone let(_)>
+    <ReviewButton
+                                    kind=ReviewKind::Item
+                                    capture=Callback::new(move |()| state.capture_review(ReviewKind::Item))
+                                />
+    </KeyedFor>
+                <ItemAdvisor
+                    planning=planning
+                    situational=state.situational
+                    items=state.item_recs
+                    build_profile=state.build
+                    build_style=state.build_style
+                    on_change_style=Callback::new(move |style| state.change_style(style))
+                    has_players=Signal::derive(move || state.active_snapshot.with(|s| !s.players.is_empty()))
+                    data_status=state.opgg_status
+                    current_gold=Signal::derive(move || state.active_snapshot.with(|s| s.current_gold))
+                    export_message=state.export_msg
+                    exporting=state.exporting
+                    on_export_to_lcu=Callback::new(move |()| state.export_item_set())
+                    on_buy=Signal::derive(move || state.use_simulation.get().then_some(buy))
                 />
-            </div>
-        </section>
-    }
+                <ReplayPanel
+                    error=state.archive_error
+                    playing=Signal::derive(move || state.live_snapshot.with(|s| s.as_ref().is_some_and(|s| s.connected)))
+                />
+                <div class="mt-4">
+                    <TrainingPanel
+                        data=training.data
+                        model=training.model
+                        can_auto_sync=Signal::derive(move || {
+                            state.view == View::Main && state.lcu.with(|l| l.as_ref().is_some_and(|l| l.connected))
+                                && !state.live_snapshot.with(|s| s.as_ref().is_some_and(|s| s.connected))
+                        })
+                    />
+                </div>
+            </section>
+        }
 }
 
 #[cfg(test)]

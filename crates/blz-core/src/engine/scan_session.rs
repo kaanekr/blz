@@ -1,6 +1,6 @@
 use crate::types::{GameMode, LiveGameSnapshot};
 
-/// `now` milisaniyedir. Bkz. scanSession.ts.
+/// `now` milisaniyedir.
 ///
 /// Kaçan tek bir HTTP yoklaması maç sınırı değildir. Açılışta asla maç uydurma.
 pub fn scan_session(last: Option<&LiveGameSnapshot>, next: LiveGameSnapshot, now: f64, queue: Option<GameMode>) -> LiveGameSnapshot {

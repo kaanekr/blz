@@ -1,4 +1,4 @@
-//! Tauri arka ucu ile köprü (`tauriBridge.ts`). `@tauri-apps/api` yerine `__TAURI_INTERNALS__` kullanılır;
+//! Tauri arka ucu ile köprü. `@tauri-apps/api` yerine `__TAURI_INTERNALS__` kullanılır;
 //! komut adları, argüman biçimleri ve olay adları aynıdır.
 use crate::storage::{self, from_js, to_js};
 use crate::usage;

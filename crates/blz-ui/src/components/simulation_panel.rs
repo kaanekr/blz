@@ -1,5 +1,5 @@
-//! `src/components/SimulationPanel.tsx`
 use crate::icons::{FlaskConical, X};
+use crate::keyed_for::KeyedFor;
 use blz_core::data::champions::champions;
 use blz_core::data::items::{find_item, shop_pool, Item};
 use blz_core::engine::simulation::{random_enemies, Decision};
@@ -256,9 +256,9 @@ pub fn SimulationPanel(
                     class=format!("{FIELD} flex-1")
                 />
                 <datalist id="blz-shop">
-                    <For each=move || shop.get() key=|i| i.id let:i>
+                    <KeyedFor each=move || shop.get() key=|i| i.id let:i>
                         <option value=i.name_tr.clone()>{num(i.cost)} " altın"</option>
-                    </For>
+                    </KeyedFor>
                 </datalist>
                 <button type="submit" class=BUTTON>
                     "Al"
@@ -271,7 +271,7 @@ pub fn SimulationPanel(
                     .then(|| {
                         view! {
                             <div class="mt-2 flex flex-wrap gap-1.5">
-                                <For each=move || my_items.get() key=Clone::clone let:entry>
+                                <KeyedFor each=move || my_items.get() key=Clone::clone let:entry>
                                     {
                                         let (id, _, name) = entry;
                                         view! {
@@ -288,7 +288,7 @@ pub fn SimulationPanel(
                                             </span>
                                         }
                                     }
-                                </For>
+                                </KeyedFor>
                             </div>
                         }
                     })

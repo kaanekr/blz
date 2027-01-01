@@ -9,7 +9,7 @@ try {
         $env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'BLZ\cargo-target'
     }
     # Gerekenler: Rust, wasm32-unknown-unknown hedefi, trunk ve tauri-cli (cargo install trunk tauri-cli).
-    cargo test --workspace
+    cargo test -p blz-core -p blz-ui -p blz-tools
     if ($LASTEXITCODE -ne 0) { throw 'BLZ tests failed' }
     cargo tauri build --no-bundle
     if ($LASTEXITCODE -ne 0) { throw 'BLZ build failed' }

@@ -1,4 +1,4 @@
-//! sync-live-v5.cjs: yalnızca yerel, sınanmış Şamata verisini aktarır.
+//! sync-live-v5: yalnızca yerel, sınanmış Şamata verisini aktarır.
 use crate::util::*;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;

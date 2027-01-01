@@ -1,4 +1,4 @@
-//! `src/components/AugmentScores.test.tsx`. Bileşenler SSR ile HTML'e çevrilir.
+//! Bileşenler SSR ile HTML'e çevrilir.
 //! HUD (`OverlayView`) burada çizilemez: gövdesi tarayıcının `window` nesnesini ister.
 use blz_core::data::augments::augment_catalog;
 use blz_core::types::{AugmentRecommendation, OcrCardDetection};

@@ -1,7 +1,7 @@
-//! `src/components/AugmentAdvisor.tsx`
 use super::bound_slot_picker::BoundSlotPicker;
 use super::grades::grade_style;
 use crate::icons::{Check, Plus, ScanLine, Search, Sparkles, X};
+use crate::keyed_for::KeyedFor;
 use blz_core::engine::bound_slots::{find_bound_entry, BoundSlotMap};
 use blz_core::js::{lower_tr, num, round};
 use blz_core::types::*;
@@ -410,7 +410,7 @@ pub fn AugmentAdvisor(
                 {move || {
                     if has_picked.get() {
                         view! {
-                            <For
+                            <KeyedFor
                                 each=move || picked_augments.with(|p| p.iter().map(|a| a.id).collect::<Vec<_>>())
                                 key=|id| *id
                                 children=picked_chip
@@ -447,7 +447,7 @@ pub fn AugmentAdvisor(
             }}
 
             <div class=move || if card_count.get() == 4 { "mb-4 grid gap-2 grid-cols-2" } else { "mb-4 grid gap-2 grid-cols-3" }>
-                <For each=move || 0..card_count.get() key=|slot| *slot children=card_slot />
+                <KeyedFor each=move || 0..card_count.get() key=|slot| *slot children=card_slot />
             </div>
 
             // Inline manual search picker
@@ -475,7 +475,7 @@ pub fn AugmentAdvisor(
                                     </button>
                                 </div>
                                 <div class="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto">
-                                    <For
+                                    <KeyedFor
                                         each=move || filtered.with(|f| f.iter().map(|a| a.id).collect::<Vec<_>>())
                                         key=|id| *id
                                         children=search_row
@@ -491,7 +491,7 @@ pub fn AugmentAdvisor(
                 if has_recs.get() {
                     view! {
                         <div class="space-y-2.5">
-                            <For
+                            <KeyedFor
                                 each=move || recommendations.with(|r| r.iter().map(|r| r.augment.id).collect::<Vec<_>>())
                                 key=|id| *id
                                 children=recommendation_row

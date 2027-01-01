@@ -1,7 +1,7 @@
-//! `src/components/SpellPanel.tsx`
 use crate::bridge::{fetch_opgg_data, set_summoner_spells};
 use crate::hooks;
 use crate::icons::{Check, Wand2};
+use crate::keyed_for::KeyedFor;
 use crate::storage;
 use blz_core::data::champions::{champions, ChampionMeta};
 use blz_core::data::opgg::OpggData;
@@ -167,7 +167,7 @@ pub fn SpellPanel(#[prop(into)] select: Signal<Option<ChampSelectState>>, #[prop
                         view! {
                             <div class="mt-3 flex flex-wrap items-center gap-3">
                                 <ul class="min-w-0 flex-1 space-y-1">
-                                    <For
+                                    <KeyedFor
                                         each=move || picks.get().unwrap_or_default()
                                         key=|p| (p.id, p.name.clone(), p.reason.clone())
                                         children=|p| {

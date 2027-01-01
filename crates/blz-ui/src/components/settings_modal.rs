@@ -1,7 +1,7 @@
-//! `src/components/SettingsModal.tsx`
 use crate::bridge::fetch_agy_models;
 use crate::hooks;
 use crate::icons::X;
+use crate::keyed_for::KeyedFor;
 use blz_core::types::{LlmSettings, RiotApiSettings};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -191,7 +191,7 @@ pub fn SettingsModal(
                                             }
                                             class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-zinc-100 outline-none focus:border-amber-500"
                                         >
-                                            <For
+                                            <KeyedFor
                                                 each=move || agy_models.get().into_iter().enumerate()
                                                 key=Clone::clone
                                                 let:entry
@@ -209,7 +209,7 @@ pub fn SettingsModal(
                                                         </option>
                                                     }
                                                 }
-                                            </For>
+                                            </KeyedFor>
                                         </select>
                                     }
                                         .into_any()

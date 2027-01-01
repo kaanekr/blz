@@ -1,4 +1,4 @@
-//! ultimate-data.cjs: yerel Meraki anlık görüntüsünden (25.08) tahmini ulti profilleri.
+//! ultimate-data: yerel Meraki anlık görüntüsünden (25.08) tahmini ulti profilleri.
 use crate::util::*;
 use serde_json::{json, Map, Value};
 

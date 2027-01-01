@@ -1,6 +1,6 @@
-//! `src/components/TrainingPanel.tsx`
 use crate::hooks;
 use crate::icons::{GraduationCap, RefreshCw, X};
+use crate::keyed_for::KeyedFor;
 use crate::training::{
     add_player, find_player, list_friends, parse_player_input, remove_player, set_training_enabled, sync_matches, TrackedPlayer,
     TrainingData,
@@ -155,7 +155,7 @@ pub fn TrainingPanel(
                     .then(|| {
                         view! {
                             <div class="mt-2 flex flex-wrap gap-1.5">
-                                <For each=move || players.get() key=|p| (p.puuid.clone(), p.name.clone()) let:p>
+                                <KeyedFor each=move || players.get() key=|p| (p.puuid.clone(), p.name.clone()) let:p>
                                     <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200">
                                         {p.name.clone()}
                                         <button
@@ -167,7 +167,7 @@ pub fn TrainingPanel(
                                             <X class="h-3 w-3" />
                                         </button>
                                     </span>
-                                </For>
+                                </KeyedFor>
                             </div>
                         }
                     })
@@ -206,13 +206,13 @@ pub fn TrainingPanel(
                                         .with(|f| f.as_ref().is_some_and(Vec::is_empty))
                                         .then(|| view! { <span class="text-xs text-zinc-500">"Arkadaş listen boş."</span> })
                                 }}
-                                <For
+                                <KeyedFor
                                     each=move || friends.get().unwrap_or_default()
                                     key=|f| (f.puuid.clone(), f.name.clone())
                                     let:f
                                 >
                                     {friend(players, job, f)}
-                                </For>
+                                </KeyedFor>
                             </div>
                         }
                     })

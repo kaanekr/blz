@@ -23,7 +23,7 @@ pub struct BoundSlotEntry {
 /// Anahtar: kartın ekrandaki sırası.
 pub type BoundSlotMap = BTreeMap<i64, BoundSlotEntry>;
 
-/// Bkz. boundSlotState.ts `normalizeSig`: Türkçe harfleri ve OCR karışıklıklarını sadeleştirir.
+/// Türkçe harfleri ve OCR karışıklıklarını sadeleştirir.
 fn normalize_sig(text: Option<&str>) -> String {
     let folded: String = text
         .unwrap_or("")

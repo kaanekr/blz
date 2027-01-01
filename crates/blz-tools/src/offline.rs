@@ -1,4 +1,4 @@
-//! offline-audit.cjs: 17.300 sabit senaryo.
+//! offline-audit: 17.300 sabit senaryo.
 use crate::util::*;
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
 use blz_core::data::champions::{champions, ChampionMeta};

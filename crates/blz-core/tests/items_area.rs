@@ -1,4 +1,4 @@
-//! Eşya alanı: kaydedilmiş çıktılar ve *.test.ts beklentileri.
+//! Eşya alanı: kaydedilmiş çıktılar ve davranış beklentileri.
 mod common;
 
 use blz_core::data::augments::{augment_catalog, augment_profile, catalog_for_mode};
@@ -124,7 +124,7 @@ fn golden_cases() {
     finish(out);
 }
 
-// ------------------------------------------------------------- opgg.test.ts
+// ------------------------------------------------------------- opgg
 
 const RAW_AUGMENTS: &str = "class LolListAramAugments: data
 class Data: augments
@@ -204,7 +204,7 @@ fn opgg_data() {
     assert_eq!(names, ["DR_MUNDO", "KAISA", "NUNU_WILLUMP", "JARVAN_IV", "MISS_FORTUNE"]);
 }
 
-// ------------------------------------------------------------- learning.test.ts
+// ------------------------------------------------------------- learning
 
 #[test]
 fn learning_from_matches() {
@@ -265,7 +265,7 @@ fn learning_from_matches() {
     );
 }
 
-// ------------------------------------------------------------- offline.test.ts
+// ------------------------------------------------------------- offline
 
 fn offline_start() -> LiveGameSnapshot {
     let enemies = ["Lux", "Ornn", "Jinx", "Riven", "Karma"].map(String::from);
@@ -315,7 +315,7 @@ fn rejects_across_path_and_alternatives_and_honors_lock() {
     assert!(path.iter().chain(&alternatives).all(|x| x.item_id != a));
 }
 
-// ------------------------------------------------------------- recommender.test.ts (eşya/tehdit/profil)
+// ------------------------------------------------------------- recommender (eşya/tehdit/profil)
 
 type Enemy = (&'static str, &'static [i64]);
 
@@ -727,7 +727,7 @@ fn rules_and_robustness() {
     }
 }
 
-// Kaynakta bu kuralların testi yok; beklentiler shopRules.ts'in node çıktısıyla aynıdır.
+// Kaynakta bu kuralların testi yok; beklentiler eski sürümün çıktısıyla aynıdır.
 #[test]
 fn shop_rules() {
     assert!(suggests_removed_item("Fırsat al.", GameMode::Aram));

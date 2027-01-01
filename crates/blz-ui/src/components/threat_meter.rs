@@ -1,5 +1,5 @@
-//! `src/components/ThreatMeter.tsx`
 use crate::icons::{AlertTriangle, ShieldAlert};
+use crate::keyed_for::KeyedFor;
 use blz_core::data::champions::DamageClass;
 use blz_core::engine::threats::{champion_of, observed_build, player_items};
 use blz_core::js::{desc, num};
@@ -129,7 +129,7 @@ pub fn ThreatMeter(
                                         if has_focus.get() { "Yalnızca seçilen rakiplere göre:" } else { "Odaklanmak için rakip seç:" }
                                     }}
                                 </span>
-                                <For
+                                <KeyedFor
                                     each=move || enemies.with(|e| e.iter().map(|p| p.riot_id.clone()).collect::<Vec<_>>())
                                     key=|id| id.clone()
                                     children=enemy_button
@@ -184,7 +184,7 @@ pub fn ThreatMeter(
                 if has_bars.get() {
                     view! {
                         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <For each=move || bars.get() key=|i| *i children=bar_row />
+                            <KeyedFor each=move || bars.get() key=|i| *i children=bar_row />
                         </div>
                     }
                         .into_any()

@@ -1,4 +1,4 @@
-/// Puan harfinin renk sınıfları (`grades.ts`).
+/// Puan harfinin renk sınıfları.
 pub fn grade_style(grade: &str) -> &'static str {
     match grade {
         "S+" => "border-amber-400/50 bg-amber-500/20 text-amber-300",

@@ -1,4 +1,3 @@
-//! `src/components/ReviewButton.tsx`
 use crate::bridge::{is_tauri_runtime, save_review};
 use crate::icons::{Flag, X};
 use crate::storage;
@@ -8,7 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::Value;
 
-/// `ReviewKind` (`src/engine/review.ts`).
+/// `ReviewKind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewKind {
     Item,

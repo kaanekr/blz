@@ -1,4 +1,4 @@
-//! `src/components/BuildPicker.tsx`
+use crate::keyed_for::KeyedFor;
 use blz_core::data::champions::ChampionMeta;
 use blz_core::engine::build_styles::{style_options, BuildStyle, StyleOption};
 use leptos::prelude::*;
@@ -12,7 +12,7 @@ pub fn BuildPicker(
     let options = Memo::new(move |_| champ.with(style_options));
     view! {
         <div class="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Build seç">
-            <For each=move || options.get() key=|o| o.id let:o>
+            <KeyedFor each=move || options.get() key=|o| o.id let:o>
                 {
                     let id = o.id;
                     let option = Memo::new(move |_| options.with(|list| list.iter().find(|x| x.id == id).cloned()).unwrap_or_else(|| o.clone()));
@@ -28,7 +28,7 @@ pub fn BuildPicker(
                         </button>
                     }
                 }
-            </For>
+            </KeyedFor>
         </div>
     }
 }

@@ -1,4 +1,4 @@
-//! combat-preview.cjs: dist/Prizmatikler-v6.html. Motor tarayıcıya gömülemediği için seçilen
+//! combat-preview: dist/Prizmatikler-v6.html. Motor tarayıcıya gömülemediği için seçilen
 //! şampiyonların bütün dizilim/aşama/rakip sonuçları önceden hesaplanıp sayfaya yazılır.
 use crate::combat::{champion_rows, rank_everything, BUILDS, SCENARIOS};
 use crate::ten::escape;

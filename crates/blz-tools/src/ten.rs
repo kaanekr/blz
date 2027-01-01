@@ -1,4 +1,4 @@
-//! audit-ten.cjs: sabit 10 şampiyonluk V5 örneği.
+//! audit-ten: sabit 10 şampiyonluk V5 örneği.
 use crate::util::*;
 use blz_core::data::items::find_item;
 use blz_core::engine::build_styles::BuildStyle;

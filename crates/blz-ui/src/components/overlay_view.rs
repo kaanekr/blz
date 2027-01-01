@@ -1,9 +1,10 @@
-//! `src/components/OverlayView.tsx`: oyun üstündeki HUD.
+//! oyun üstündeki HUD.
 use super::bound_slot_picker::BoundSlotPicker;
 use super::grades::grade_style;
 use crate::bridge::{fit_overlay_height, remember_overlay_position};
 use crate::hooks;
 use crate::icons::{Lock, LockOpen, ScanLine, X};
+use crate::keyed_for::KeyedFor;
 use blz_core::engine::bound_slots::{find_bound_entry, BoundSlotMap};
 use blz_core::engine::items::OptionalBuys;
 use blz_core::js::{num, round};
@@ -382,7 +383,7 @@ pub fn OverlayView(
                                         {move || if locked.get() { "Ayrıntılar için F10" } else { "Ayrıntı için ada tıkla" }}
                                     </div>
                                     <div class="mt-1 space-y-1">
-                                        <For
+                                        <KeyedFor
                                             each=move || augments.with(|a| a.iter().map(|r| r.augment.id).collect::<Vec<_>>())
                                             key=|id| *id
                                             children=augment_row
@@ -407,7 +408,7 @@ pub fn OverlayView(
                                         </span>
                                     </div>
                                     <div class="mt-1 space-y-1.5">
-                                        <For
+                                        <KeyedFor
                                             each=move || items.with(|i| i.iter().take(3).map(|i| i.item_id).collect::<Vec<_>>())
                                             key=|id| *id
                                             children=item_row
@@ -458,7 +459,7 @@ pub fn OverlayView(
                         .then(|| {
                             view! {
                                 <div class="flex flex-wrap gap-1">
-                                    <For
+                                    <KeyedFor
                                         each=move || picked_augments.get()
                                         key=|a| a.id
                                         children=move |a| {

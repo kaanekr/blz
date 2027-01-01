@@ -273,7 +273,7 @@ mod tests {
     use crate::data::augments::augment_catalog;
     use crate::data::mock::mock_scenarios;
 
-    /// liveV5.test.ts "passes live items, time, level, owned cards and bindings without inventing enemy builds".
+    /// liveV5 "passes live items, time, level, owned cards and bindings without inventing enemy builds".
     #[test]
     fn passes_live_context_without_inventing_enemy_builds() {
         let card = augment_catalog()

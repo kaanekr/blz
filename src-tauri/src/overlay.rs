@@ -887,7 +887,7 @@ mod tests {
 
     fn load_dictionary_abilities(champion_key: &str) -> Vec<AbilitySlotName> {
         let dict_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../src/data/abilityDictionary.json");
+            .join("../crates/blz-core/data/abilityDictionary.json");
         let raw = std::fs::read_to_string(&dict_path).expect("yetenekler.json okunamadı");
         let val: serde_json::Value = serde_json::from_str(&raw).expect("yetenekler.json parse edilemedi");
         let champs = val["sampiyonlar"].as_array().expect("sampiyonlar dizisi bekleniyordu");
@@ -919,7 +919,7 @@ mod tests {
 
         // Tüm 173 şampiyonun Q/W/E/R adlarının yüklenebildiğini doğrula.
         let dict_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../src/data/abilityDictionary.json");
+            .join("../crates/blz-core/data/abilityDictionary.json");
         let raw = std::fs::read_to_string(&dict_path).expect("yetenekler.json okunamadı");
         let val: serde_json::Value = serde_json::from_str(&raw).expect("yetenekler.json parse edilemedi");
         let champs = val["sampiyonlar"].as_array().unwrap();

@@ -77,7 +77,7 @@ fn golden_combat_context() {
     finish(out);
 }
 
-// combatFit.test.ts: canlı V5 motoru gerektirmeyen tek sınama.
+// combatFit: canlı V5 motoru gerektirmeyen tek sınama.
 #[test]
 fn covers_each_of_the_241_live_cards_exactly_once() {
     let mut ids: Vec<i64> = CONDITIONS.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
@@ -328,7 +328,7 @@ fn survives_one_missing_window_but_releases_a_closed_match() {
     assert_eq!(scan_session(Some(&stale), next.clone(), 20.0, None), next);
 }
 
-// review.test.ts'in ikinci sınaması coachChat'e (parseQuestionReply) aittir.
+// review'in ikinci sınaması coachChat'e (parseQuestionReply) aittir.
 #[test]
 fn keeps_purchases_removals_and_decisions_with_their_match_time() {
     let item = |id: i64, name: &str| FrameItem {
@@ -366,7 +366,7 @@ fn keeps_purchases_removals_and_decisions_with_their_match_time() {
     assert!(!text.contains("riotId"));
 }
 
-// coachUsage.test.ts'in günlük sınır kısmı tarayıcı deposuna bağlıdır; burada yalnız jeton sayımı.
+// coachUsage'in günlük sınır kısmı tarayıcı deposuna bağlıdır; burada yalnız jeton sayımı.
 #[test]
 fn counts_tokens_from_either_provider_shape() {
     let count = |v: Value| count_tokens(v.as_object().unwrap()).map(|t| (t.input, t.output, t.thinking, t.total));

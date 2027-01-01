@@ -1,4 +1,4 @@
-//! `src/components/ItemPlan.tsx`
+use crate::keyed_for::KeyedFor;
 use crate::storage;
 use blz_core::data::items::{find_item, Item, ItemKind};
 use blz_core::engine::build_profile::BuildProfile;
@@ -9,7 +9,7 @@ use blz_core::types::{ItemPlan as Plan, ItemRecommendation, LiveGameSnapshot};
 use leptos::html;
 use leptos::prelude::*;
 
-/// `PlanProps` (`src/components/ItemPlan.tsx`): plan düğmelerinin ortak girdileri.
+/// `PlanProps`: plan düğmelerinin ortak girdileri.
 #[derive(Clone, Copy)]
 pub struct PlanProps {
     pub snapshot: Signal<LiveGameSnapshot>,
@@ -41,7 +41,7 @@ struct Bar {
     favorite: Vec<i64>,
 }
 
-/// `PlanBar`, `src/components/ItemPlan.tsx`
+/// `PlanBar`
 #[component]
 pub fn PlanBar(
     #[prop(into)] snapshot: Signal<LiveGameSnapshot>,
@@ -185,7 +185,7 @@ fn comparison(snapshot: &LiveGameSnapshot, owned: &[Item], item: Item) -> impl I
     }
 }
 
-/// `ItemPlan`, `src/components/ItemPlan.tsx`. `id`: satırın eşyası (satır başına sabit).
+/// `ItemPlan`. `id`: satırın eşyası (satır başına sabit).
 #[component]
 pub fn ItemPlan(
     #[prop(into)] snapshot: Signal<LiveGameSnapshot>,
@@ -273,7 +273,7 @@ pub fn ItemPlan(
                                         class="w-full bg-zinc-800 p-1"
                                         on:change=move |e| compare.set(event_target_value(&e).parse().unwrap_or(0))
                                     >
-                                        <For
+                                        <KeyedFor
                                             each=move || choices.with(|c| c.iter().map(|o| o.item_id).collect::<Vec<_>>())
                                             key=|id| *id
                                             children=option_row

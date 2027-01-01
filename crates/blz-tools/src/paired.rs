@@ -1,4 +1,4 @@
-//! paired-audit.cjs: her çiftte tek bir şeyi değiştiren senaryolar.
+//! paired-audit: her çiftte tek bir şeyi değiştiren senaryolar.
 use crate::util::*;
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
 use blz_core::data::champions::{champions, ChampionMeta};

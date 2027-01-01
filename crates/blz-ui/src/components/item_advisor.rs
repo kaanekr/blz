@@ -1,7 +1,7 @@
-//! `src/components/ItemAdvisor.tsx`
 use super::build_picker::BuildPicker;
 use super::item_plan::{ItemPlan, PlanBar, PlanProps};
 use crate::icons::{Coins, Download, Sword};
+use crate::keyed_for::KeyedFor;
 use blz_core::data::items::ItemKind;
 use blz_core::engine::build_profile::BuildProfile;
 use blz_core::engine::build_styles::BuildStyle;
@@ -277,7 +277,7 @@ pub fn ItemAdvisor(
                 if has_items.get() {
                     view! {
                         <div class="space-y-2">
-                            <For
+                            <KeyedFor
                                 each=move || items.with(|i| i.iter().map(|i| i.item_id).collect::<Vec<_>>())
                                 key=|id| *id
                                 children=item_row
@@ -305,7 +305,7 @@ pub fn ItemAdvisor(
                                     let note = situational.with(|s| s.note.clone());
                                     (!note.is_empty()).then(|| view! { <p class="text-xs text-zinc-400">{note}</p> })
                                 }}
-                                <For
+                                <KeyedFor
                                     each=move || situational.with(|s| s.options.iter().map(|o| o.item_id).collect::<Vec<_>>())
                                     key=|id| *id
                                     children=option_row

@@ -1,4 +1,4 @@
-//! archive-crosscheck.cjs: yerel maç dışa aktarımında seçilen kartlar aynı nadirlikteki kartlarla kıyaslanır.
+//! archive-crosscheck: yerel maç dışa aktarımında seçilen kartlar aynı nadirlikteki kartlarla kıyaslanır.
 use crate::util::*;
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
 use blz_core::data::champions::champions;

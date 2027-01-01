@@ -1,5 +1,5 @@
-//! `src/components/ReplayPanel.tsx`
 use crate::archive::{archive, forget, load_ticks};
+use crate::keyed_for::KeyedFor;
 use blz_core::data::items::game_data_version;
 use blz_core::engine::replay::{replay, shadow_samples, Replayed, Session, ShadowSample, Tick};
 use blz_core::engine::review::{inventory_changes, match_frame, Change, Choice, Frame};
@@ -368,7 +368,7 @@ pub fn ReplayPanel(#[prop(into)] error: Signal<String>, #[prop(into)] playing: S
                                         panel.load(Some(id));
                                     }
                                 >
-                                    <For each=move || sessions.get() key=|s| (s.id.clone(), s.champion.clone(), s.mode.clone()) let:s>
+                                    <KeyedFor each=move || sessions.get() key=|s| (s.id.clone(), s.champion.clone(), s.mode.clone()) let:s>
                                         {
                                             let id = s.id.clone();
                                             let start = js_sys::Date::new(&JsValue::from_f64(s.start));
@@ -382,7 +382,7 @@ pub fn ReplayPanel(#[prop(into)] error: Signal<String>, #[prop(into)] playing: S
                                                 </option>
                                             }
                                         }
-                                    </For>
+                                    </KeyedFor>
                                 </select>
                                 // Maç değişince oynatıcı baştan kurulur (`key={selected.session.id}`).
                                 {move || {

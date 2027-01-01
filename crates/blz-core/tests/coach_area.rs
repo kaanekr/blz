@@ -1,4 +1,4 @@
-//! Koç, soru-cevap ve tekrar alanı: kaydedilmiş çıktılar ve *.test.ts beklentileri.
+//! Koç, soru-cevap ve tekrar alanı: kaydedilmiş çıktılar ve davranış beklentileri.
 mod common;
 
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
@@ -167,7 +167,7 @@ fn golden_question_prompt_and_replay() {
     finish(out);
 }
 
-// ------------------------------------------------------------- coachChat.test.ts
+// ------------------------------------------------------------- coachChat
 
 fn chat() -> (&'static LiveGameSnapshot, Vec<AugmentCatalogEntry>, Vec<Topic>) {
     let s = &mock_scenarios()[1].snapshot;
@@ -253,7 +253,7 @@ fn handles_plain_and_json_replies() {
     assert_eq!(read(r#"{"kart":null,"al":[]}"#), "");
 }
 
-// ------------------------------------------------------------- review.test.ts
+// ------------------------------------------------------------- review
 
 #[test]
 fn preserves_refusals_and_checks_conflicts() {
@@ -273,7 +273,7 @@ fn preserves_refusals_and_checks_conflicts() {
     assert!(!answer("Çelikyürek olmaz, Çivili Zırh al.").contains("Çelikyürek ile başla"));
 }
 
-// ------------------------------------------------------------- recommender.test.ts
+// ------------------------------------------------------------- recommender
 
 fn mock_request() -> CoachRequest {
     let mock = &mock_scenarios()[0];
@@ -397,7 +397,7 @@ fn coach_follows_observed_enemy_build() {
     assert!(request.prompt.contains("Ezreal | eşya dizilimi AP"));
 }
 
-// ------------------------------------------------------------- offline.test.ts
+// ------------------------------------------------------------- offline
 
 fn start(champion: &str) -> LiveGameSnapshot {
     let enemies = ["Lux", "Ornn", "Jinx", "Riven", "Karma"].map(String::from);
@@ -416,7 +416,7 @@ fn replays_saved_focus_inventory_and_choice() {
     assert_eq!(replay(&tick, None).items, tick.items);
 }
 
-/// Yol ve yedekler reddedilen eşyayı vermez (offline.test.ts).
+/// Yol ve yedekler reddedilen eşyayı vermez.
 #[test]
 fn rejected_item_stays_out_of_alternatives() {
     let mut s = start("Caitlyn");

@@ -1,4 +1,4 @@
-//! coachUsage.ts ve training.ts'in depodan bağımsız bölümü; tarayıcı deposu arayüz kasasındadır.
+//! Kullanım sayacı ve eğitimin depodan bağımsız bölümü; tarayıcı deposu arayüz kasasındadır.
 use fancy_regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

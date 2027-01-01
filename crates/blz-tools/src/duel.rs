@@ -1,4 +1,4 @@
-//! duel-data.cjs: yalnızca belirsiz olmayan, tek biçimli yetenek satırları. Şampiyona özel istisna yok.
+//! duel-data: yalnızca belirsiz olmayan, tek biçimli yetenek satırları. Şampiyona özel istisna yok.
 use crate::util::*;
 use serde_json::{json, Map, Value};
 

@@ -1,4 +1,4 @@
-//! Canlı kart puanlama alanı (augments, v5/runtime, live_v5): kaydedilmiş çıktılar ve *.test.ts beklentileri.
+//! Canlı kart puanlama alanı (augments, v5/runtime, live_v5): kaydedilmiş çıktılar ve davranış beklentileri.
 mod common;
 
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
@@ -187,7 +187,7 @@ fn augment(name_en: &str) -> AugmentCatalogEntry {
         .clone()
 }
 
-// ------------------------------------------------------------- liveV5.test.ts
+// ------------------------------------------------------------- liveV5
 
 #[test]
 fn honors_every_manual_selection_across_champions() {
@@ -421,7 +421,7 @@ fn does_not_join_colliding_ids_with_different_api_identities() {
     assert_eq!(live(&[arena[0].id], &game, &arena), fallback(&[arena[0].id], &game, &arena));
 }
 
-// ------------------------------------------------------------- combatFit.test.ts
+// ------------------------------------------------------------- combatFit
 
 const FAR: [&str; 5] = ["lux", "jinx", "xerath", "ashe", "ziggs"];
 const NEAR: [&str; 5] = ["amumu", "shen", "malphite", "zac", "sejuani"];
@@ -627,7 +627,7 @@ fn preserves_ranking_and_valid_scores_across_champions() {
     }
 }
 
-// ------------------------------------------------------------- recommender.test.ts
+// ------------------------------------------------------------- recommender
 
 #[test]
 fn skips_augments_the_champion_cannot_use() {
@@ -706,7 +706,7 @@ fn does_not_show_marginal_stats_as_augment_synergy() {
     assert!(!gargoyle[0].reasons.join(" ").contains("Eklenti sinerjisi"));
 }
 
-// ------------------------------------------------------------- learning.test.ts
+// ------------------------------------------------------------- learning
 
 #[test]
 fn learned_value_changes_the_card_score() {
@@ -739,7 +739,7 @@ fn learned_value_changes_the_card_score() {
     assert!(score(&taught) > score(&base));
 }
 
-// ------------------------------------------------------------- opgg.test.ts
+// ------------------------------------------------------------- opgg
 
 fn opgg_fixture() -> OpggData {
     let augments = "class LolListAramAugments: data\nclass Data: augments\nclass Augment: id,tier,performance,popular\n\nLolListAramAugments(Data([Augment(1058,3,80,0.2),Augment(1092,5,70,0.01),Augment(1026,4,80,0.1)]))";

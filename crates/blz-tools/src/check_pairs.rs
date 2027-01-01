@@ -1,4 +1,4 @@
-//! check-pairs.cjs: bağımsız okuyucu. Öneri motorunu çağırmaz.
+//! check-pairs: bağımsız okuyucu. Öneri motorunu çağırmaz.
 use crate::util::*;
 use blz_core::data::items::{all_items, CatalogItem, StatKey};
 use serde_json::{json, Map, Value};

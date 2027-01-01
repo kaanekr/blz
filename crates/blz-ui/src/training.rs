@@ -1,4 +1,4 @@
-//! Takip edilen oyuncular ve indirilen maçlar (`training.ts`).
+//! Takip edilen oyuncular ve indirilen maçlar.
 use crate::bridge::{self, is_tauri_runtime};
 use crate::{hooks, storage};
 use blz_core::engine::learning::{train_model, LearnedModel, MatchRecord};
@@ -159,8 +159,20 @@ pub fn set_training_enabled(on: bool) {
     let _ = write(ENABLED, &on);
 }
 
+const PLAYERS_UNREADABLE: &str = "Takip edilen oyuncular okunamadı; listenin üzerine yazılmadı.";
+
+/// Depodaki oyuncular. Metin okunamıyorsa hata: çağıran üzerine yazmamalı.
+fn parse_players(raw: Option<&str>) -> Result<Vec<TrackedPlayer>, String> {
+    let players = raw.map(serde_json::from_str::<Option<Vec<TrackedPlayer>>>).transpose();
+    Ok(players.map_err(|_| PLAYERS_UNREADABLE.to_string())?.flatten().unwrap_or_default())
+}
+
+fn stored_players() -> Result<Vec<TrackedPlayer>, String> {
+    parse_players(storage::get(PLAYERS).as_deref())
+}
+
 pub fn add_player(player: TrackedPlayer) -> Result<(), String> {
-    let mut players = load().players;
+    let mut players = stored_players()?;
     players.retain(|p| p.puuid != player.puuid);
     players.push(player);
     write(PLAYERS, &players)
@@ -168,7 +180,7 @@ pub fn add_player(player: TrackedPlayer) -> Result<(), String> {
 
 /// Oyuncuyu çıkarır, maçlardaki kimliğini de siler.
 pub fn remove_player(puuid: &str) -> Result<(), String> {
-    let mut players = load().players;
+    let mut players = stored_players()?;
     players.retain(|p| p.puuid != puuid);
     write(PLAYERS, &players)?;
     let mut matches = stored_matches()?;
@@ -289,6 +301,13 @@ mod tests {
         let merged = merge_matches(vec![record(1, 10.0), record(2, 20.0)], vec![record(1, 30.0), record(3, 5.0)]);
         assert_eq!(merged.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!(merged[0].at, 30.0);
+    }
+
+    #[test]
+    fn unreadable_players_are_not_treated_as_empty() {
+        assert!(parse_players(Some("{bozuk")).is_err());
+        assert!(parse_players(None).unwrap().is_empty());
+        assert!(parse_players(Some("null")).unwrap().is_empty());
     }
 
     const GOOD: &str = r#"{"id":1,"at":10,"patch":"16.24","mode":"aram","rows":[]}"#;

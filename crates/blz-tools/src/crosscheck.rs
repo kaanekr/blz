@@ -1,4 +1,4 @@
-//! audit-crosscheck.cjs: offline-audit çıktısı üzerinde bağımsız sayımlar ve ikinci bir rastgele tur.
+//! audit-crosscheck: offline-audit çıktısı üzerinde bağımsız sayımlar ve ikinci bir rastgele tur.
 use crate::util::*;
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
 use blz_core::data::champions::{champions, ChampionMeta, DamageClass};

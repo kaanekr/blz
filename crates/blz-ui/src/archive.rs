@@ -1,4 +1,4 @@
-//! Maç kayıtlarının IndexedDB deposu (`replay.ts`). Depo "blz-replay": "matches" (kimlik -> oturum),
+//! Maç kayıtlarının IndexedDB deposu. Depo "blz-replay": "matches" (kimlik -> oturum),
 //! "ticks" ([kimlik, sıra] -> karar anı). Eski kayıtlarda `Session.stats` JS `Map`/`Set` içerir.
 use crate::storage::{from_js, js_message, to_js};
 use blz_core::engine::replay::{Session, Tick};

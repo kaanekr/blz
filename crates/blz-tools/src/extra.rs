@@ -1,4 +1,4 @@
-//! extra-validation.cjs: dört kart, eşya istatistikleri, mana dönüşümü ve ulti etkileşimleri.
+//! extra-validation: dört kart, eşya istatistikleri, mana dönüşümü ve ulti etkileşimleri.
 use crate::util::*;
 use blz_core::data::augments::{augment_catalog, catalog_for_mode};
 use blz_core::data::champions::{champions, DamageClass};

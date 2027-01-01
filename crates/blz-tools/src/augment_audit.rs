@@ -1,4 +1,4 @@
-//! fetch-opgg-augments.mjs + audit-augments.test.ts: motorun "çalıştıramaz" dediği şampiyonlarda
+//! audit: motorun "çalıştıramaz" dediği şampiyonlarda
 //! eklenti gerçekten geride mi? Her yamadan sonra çalıştır.
 use crate::util::*;
 use blz_core::data::augments::{augment_catalog, augment_profile, catalog_for_mode};

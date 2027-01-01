@@ -7,6 +7,7 @@ pub mod bridge;
 pub mod components;
 pub mod hooks;
 pub mod icons;
+pub mod keyed_for;
 pub mod storage;
 pub mod training;
 pub mod usage;

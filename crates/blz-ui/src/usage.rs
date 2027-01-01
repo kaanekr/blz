@@ -1,4 +1,4 @@
-//! Günlük model çağrısı sayacı ve sınırı (`coachUsage.ts`).
+//! Günlük model çağrısı sayacı ve sınırı.
 use crate::storage;
 pub use blz_core::engine::usage::{count_tokens, Usage};
 use blz_core::types::LlmAdviceResponse;

@@ -1,4 +1,4 @@
-//! audit-combat.cjs: her şampiyon, dizilim ve aşama için bütün eklenti puanları.
+//! audit-combat: her şampiyon, dizilim ve aşama için bütün eklenti puanları.
 use crate::util::*;
 use blz_core::engine::build_styles::BuildStyle;
 use blz_core::engine::v5::runtime::rank;

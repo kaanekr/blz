@@ -1,5 +1,5 @@
-//! `src/components/LobbyScout.tsx`
 use crate::icons::{Radar, Search, ShieldCheck};
+use crate::keyed_for::KeyedFor;
 use blz_core::js::num;
 use blz_core::types::{PlayerScoutReport, RiotApiSettings};
 use leptos::prelude::*;
@@ -109,9 +109,9 @@ pub fn LobbyScout(
                 } else {
                     view! {
                         <div class="space-y-2">
-                            <For each=move || reports.with(|list| keys(list)) key=Clone::clone let:key>
+                            <KeyedFor each=move || reports.with(|list| keys(list)) key=Clone::clone let:key>
                                 {report_card(reports, key)}
-                            </For>
+                            </KeyedFor>
                         </div>
                     }
                         .into_any()

@@ -1,4 +1,4 @@
-//! `src/components/CardBadges.tsx`: oyundaki kartların hemen üstüne oturan şerit; tıklamalar oyuna geçer.
+//! oyundaki kartların hemen üstüne oturan şerit; tıklamalar oyuna geçer.
 use super::grades::grade_style;
 use blz_core::js::num;
 use blz_core::types::{AugmentRecommendation, OcrCardDetection};

@@ -1,4 +1,4 @@
-//! Carbon aşaması: tüm golden durumları + combatFit.test.ts içindeki Carbon'a ait iddialar.
+//! Carbon aşaması: tüm golden durumları + combatFit içindeki Carbon'a ait iddialar.
 mod common;
 
 use blz_core::engine::v5::carbon::{enrich_stats_with_items, upgrade_with};

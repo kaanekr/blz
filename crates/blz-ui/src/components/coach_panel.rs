@@ -1,6 +1,6 @@
-//! `src/components/CoachPanel.tsx`
 use crate::hooks;
 use crate::icons::Bot;
+use crate::keyed_for::KeyedFor;
 use crate::storage;
 use crate::usage::{cap, cap_key, usage};
 use blz_core::engine::coach::CoachAdvice;
@@ -233,7 +233,7 @@ pub fn CoachPanel(
                 <label>
                     "Günlük sınır (0 kapatır) "
                     // Sağlayıcı değişince kutu yeniden kurulur (`key={provider}`).
-                    <For
+                    <KeyedFor
                         each=move || [provider.get()]
                         key=|name| name.clone()
                         children=move |name| {
@@ -358,7 +358,7 @@ pub fn CoachPanel(
                                         class="my-2 w-full rounded bg-zinc-950 p-2"
                                     />
                                     <div class="flex flex-wrap gap-1">
-                                        <For
+                                        <KeyedFor
                                             each=move || matches.get()
                                             key=|t| (kind_text(t.kind), t.id, t.name.clone())
                                             children=topic_button

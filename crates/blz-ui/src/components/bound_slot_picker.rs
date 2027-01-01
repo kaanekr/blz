@@ -1,4 +1,3 @@
-//! `src/components/BoundSlotPicker.tsx`
 use blz_core::types::{AbilitySlot, BoundSource};
 use leptos::prelude::*;
 
