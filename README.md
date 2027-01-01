@@ -14,7 +14,7 @@ League of Legends **Arena** ve **ARAM Şamata (Mayhem)** odaklı, statik kopyala
   - Eşyalar sırayla seçilir: her adım bir öncekinin alındığını varsayar. Eklentiler ve Arena örsleri aynı profile göre puanlanır.
   - Rakip çiplerine tıklayarak yalnızca seçtiğin rakiplere göre öneri alabilirsin (Arena'da sıradaki takım için).
   - **Maçlardan öğrenme:** Seçtiğin arkadaşların ya da OP.GG adresiyle eklediğin oyuncuların maçları istemciden okunur (kişi başına son 20), bu bilgisayarda birikir ve eklenti ile eşya puanlarına katılır. Takip edilenler 3 kat, yeni yamalar daha ağır sayılır; diğer oyuncuların kimliği saklanmaz.
-  - **Toplu denetim:** `npm run audit` bütün şampiyonların OP.GG verisini indirir ve motorun elediği her eklentiyi onunla karşılaştırır; yanlış okunan kart metinlerini adıyla listeler. Her yamadan sonra çalıştır.
+  - **Toplu denetim:** `cargo run --release -p blz-tools -- audit` bütün şampiyonların OP.GG verisini indirir ve motorun elediği her eklentiyi onunla karşılaştırır; yanlış okunan kart metinlerini adıyla listeler. Her yamadan sonra çalıştır.
   - **Simülasyon:** Mod, şampiyon ve rakip seç; kart dağıt, eşya al, süreyi ilerlet. Her kararın motorun en iyi seçeneğiyle kıyaslanır.
   - Build'i sen seçebilirsin: Otomatik, Kritik, İsabet, Zırh deşme, AP, Dövüşçü, Tank, Destek. Eşya, eklenti ve AI koç seçime uyar; seçim şampiyon başına hatırlanır.
   - Puanlar kural tabanlıdır. ARAM ve Şamata'da OP.GG'nin açık MCP verisi puana katılır (12 saat önbellek); Arena için açık veri yoktur. OP.GG en iyi iki eklenti kademesini listelemediğinden, tanıdığı hâlde listelemediği eklenti gözde sayılır.
@@ -37,30 +37,50 @@ League of Legends **Arena** ve **ARAM Şamata (Mayhem)** odaklı, statik kopyala
 - **Test Simülatörü:**
   - LoL açık değilken bile Arena ve ARAM Şamata senaryolarıyla tüm karar motorunu test etme imkânı.
 
+## Yapı
+
+Programın tamamı Rust'tır; Node gerekmez.
+
+- `crates/blz-core`: karar motoru, koç ve oyun verisi.
+- `crates/blz-ui`: Leptos ile yazılmış arayüz (WebAssembly'ye derlenir).
+- `crates/blz-tools`: veri güncelleme ve denetim komutları.
+- `src-tauri`: Windows istemcisi, kart okuma ve oyun içi overlay.
+
 ## Geliştirme ve Çalıştırma
 
+İlk kurulum (bir kez):
+
 ```powershell
-npm install
-npm run tauri dev
+rustup target add wasm32-unknown-unknown
+cargo install --locked trunk
+cargo install --locked tauri-cli --version "^2"
+```
+
+Çalıştırma:
+
+```powershell
+cargo tauri dev
 ```
 
 ## Yama Sonrası Veri Güncelleme
 
-Eşya, şampiyon ve eklenti verisi `src/data/generated/` altındadır ve Riot Data Dragon ile CommunityDragon'dan üretilir:
+Eşya, şampiyon ve eklenti verisi `crates/blz-core/data/` altındadır ve Riot Data Dragon ile CommunityDragon'dan üretilir:
 
 ```powershell
-npm run data:update
+cargo run --release -p blz-tools -- data-update
 ```
 
-Yeni çıkan şampiyonlar genel rol bilgisiyle çalışır; ayrıntılı profil için `src/data/championProfiles.ts` tablosuna satır ekle.
+Yeni çıkan şampiyonlar genel rol bilgisiyle çalışır; ayrıntılı profil için `crates/blz-core/src/data/champions.rs` tablosuna satır ekle. Diğer denetim komutları `scripts/LOCAL-AUDIT.md` içindedir.
 
 ## Testler ve Derleme
 
 ```powershell
-npm test
-npm run build
-cd src-tauri; cargo test
+cargo test -p blz-core -p blz-ui -p blz-tools
+cargo test -p blz-client
+cargo tauri build
 ```
+
+`blz-client` yalnızca Windows'ta derlenir.
 
 ## Yasal
 

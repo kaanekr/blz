@@ -1,0 +1,363 @@
+[
+ {
+  "id": "arena-kaisa-tanks",
+  "label": "Arena: Kai'Sa vs Tank & İyileşme Lobisi",
+  "description": "Karşıda Dr. Mundo (Çelikyürek) + Aatrox + Soraka var. Ağır Yara, %HP eritme ve isabet sinerjisi testi.",
+  "offeredAugmentIds": [
+   443090,
+   443193,
+   447108
+  ],
+  "pickedAugmentIds": [
+   81
+  ],
+  "snapshot": {
+   "connected": true,
+   "gameMode": "arena",
+   "rawGameMode": "CHERRY",
+   "gameTime": 540,
+   "currentGold": 3350,
+   "activeChampion": "Kai'Sa",
+   "activeTeam": "ORDER",
+   "error": null,
+   "players": [
+    {
+     "riotId": "Sen#TR1",
+     "championName": "Kai'Sa",
+     "rawChampionName": "Kaisa",
+     "team": "ORDER",
+     "isActivePlayer": true,
+     "level": 11,
+     "kills": 7,
+     "deaths": 2,
+     "assists": 4,
+     "creepScore": 0,
+     "items": [
+      {
+       "itemId": 223124,
+       "displayName": "Guinsoo'nun Hiddeti",
+       "count": 1,
+       "price": 3000
+      }
+     ]
+    },
+    {
+     "riotId": "Partner#TR1",
+     "championName": "Nautilus",
+     "rawChampionName": "Nautilus",
+     "team": "ORDER",
+     "isActivePlayer": false,
+     "level": 11,
+     "kills": 2,
+     "deaths": 3,
+     "assists": 9,
+     "creepScore": 0,
+     "items": []
+    },
+    {
+     "riotId": "MundoMain#TR1",
+     "championName": "Dr. Mundo",
+     "rawChampionName": "DrMundo",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 12,
+     "kills": 9,
+     "deaths": 1,
+     "assists": 3,
+     "creepScore": 0,
+     "items": [
+      {
+       "itemId": 223084,
+       "displayName": "Çelikyürek",
+       "count": 1,
+       "price": 3000
+      },
+      {
+       "itemId": 223065,
+       "displayName": "Ruh Gömleği",
+       "count": 1,
+       "price": 2700
+      },
+      {
+       "itemId": 223075,
+       "displayName": "Çivili Zırh",
+       "count": 1,
+       "price": 2450
+      }
+     ]
+    },
+    {
+     "riotId": "Darkin#TR1",
+     "championName": "Aatrox",
+     "rawChampionName": "Aatrox",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 12,
+     "kills": 8,
+     "deaths": 2,
+     "assists": 4,
+     "creepScore": 0,
+     "items": [
+      {
+       "itemId": 226692,
+       "displayName": "Kararma",
+       "count": 1,
+       "price": 2900
+      },
+      {
+       "itemId": 226333,
+       "displayName": "Ölümün Dansı",
+       "count": 1,
+       "price": 3300
+      }
+     ]
+    },
+    {
+     "riotId": "Healer#TR1",
+     "championName": "Soraka",
+     "rawChampionName": "Soraka",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 11,
+     "kills": 1,
+     "deaths": 2,
+     "assists": 11,
+     "creepScore": 0,
+     "items": []
+    }
+   ]
+  }
+ },
+ {
+  "id": "aram-mayhem-brand",
+  "label": "ARAM Şamata: Brand vs Kalkan & Tank Kompu",
+  "description": "5v5 ARAM Şamata'da Mücevherli Eldiven ile kritik vuran büyü + Liandry / Morello kararı.",
+  "offeredAugmentIds": [
+   1045,
+   1092,
+   1022
+  ],
+  "pickedAugmentIds": [
+   1048
+  ],
+  "snapshot": {
+   "connected": true,
+   "gameMode": "aram_mayhem",
+   "rawGameMode": "ARAM_MAYHEM",
+   "gameTime": 780,
+   "currentGold": 3700,
+   "activeChampion": "Brand",
+   "activeTeam": "ORDER",
+   "error": null,
+   "players": [
+    {
+     "riotId": "Sen#TR1",
+     "championName": "Brand",
+     "rawChampionName": "Brand",
+     "team": "ORDER",
+     "isActivePlayer": true,
+     "level": 14,
+     "kills": 11,
+     "deaths": 4,
+     "assists": 15,
+     "creepScore": 42,
+     "items": [
+      {
+       "itemId": 4645,
+       "displayName": "Gölgealev",
+       "count": 1,
+       "price": 3200
+      }
+     ]
+    },
+    {
+     "riotId": "Tank1#TR1",
+     "championName": "Cho'Gath",
+     "rawChampionName": "Chogath",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 15,
+     "kills": 8,
+     "deaths": 3,
+     "assists": 12,
+     "creepScore": 60,
+     "items": [
+      {
+       "itemId": 3084,
+       "displayName": "Çelikyürek",
+       "count": 1,
+       "price": 3000
+      },
+      {
+       "itemId": 2504,
+       "displayName": "Kaenic Rookern",
+       "count": 1,
+       "price": 2900
+      }
+     ]
+    },
+    {
+     "riotId": "Supp1#TR1",
+     "championName": "Lulu",
+     "rawChampionName": "Lulu",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 14,
+     "kills": 1,
+     "deaths": 4,
+     "assists": 22,
+     "creepScore": 15,
+     "items": []
+    },
+    {
+     "riotId": "Drain#TR1",
+     "championName": "Swain",
+     "rawChampionName": "Swain",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 15,
+     "kills": 10,
+     "deaths": 3,
+     "assists": 14,
+     "creepScore": 55,
+     "items": [
+      {
+       "itemId": 3065,
+       "displayName": "Ruh Gömleği",
+       "count": 1,
+       "price": 2700
+      }
+     ]
+    },
+    {
+     "riotId": "Assas1#TR1",
+     "championName": "Zed",
+     "rawChampionName": "Zed",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 15,
+     "kills": 12,
+     "deaths": 5,
+     "assists": 6,
+     "creepScore": 48,
+     "items": [
+      {
+       "itemId": 6692,
+       "displayName": "Kararma",
+       "count": 1,
+       "price": 2900
+      }
+     ]
+    },
+    {
+     "riotId": "Adc1#TR1",
+     "championName": "Jinx",
+     "rawChampionName": "Jinx",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 14,
+     "kills": 7,
+     "deaths": 6,
+     "assists": 10,
+     "creepScore": 70,
+     "items": []
+    }
+   ]
+  }
+ },
+ {
+  "id": "arena-zed-shields",
+  "label": "Arena: Zed vs Kalkan & AP Burst",
+  "description": "Lulu + Karma + Sett karşısında Yılan Dişi (anti-shield) ve Malmortius önceliği testi.",
+  "offeredAugmentIds": [
+   27,
+   19,
+   118
+  ],
+  "pickedAugmentIds": [],
+  "snapshot": {
+   "connected": true,
+   "gameMode": "arena",
+   "rawGameMode": "CHERRY",
+   "gameTime": 420,
+   "currentGold": 2750,
+   "activeChampion": "Zed",
+   "activeTeam": "ORDER",
+   "error": null,
+   "players": [
+    {
+     "riotId": "Sen#TR1",
+     "championName": "Zed",
+     "rawChampionName": "Zed",
+     "team": "ORDER",
+     "isActivePlayer": true,
+     "level": 10,
+     "kills": 5,
+     "deaths": 2,
+     "assists": 1,
+     "creepScore": 0,
+     "items": []
+    },
+    {
+     "riotId": "Shield1#TR1",
+     "championName": "Karma",
+     "rawChampionName": "Karma",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 10,
+     "kills": 6,
+     "deaths": 1,
+     "assists": 8,
+     "creepScore": 0,
+     "items": [
+      {
+       "itemId": 223003,
+       "displayName": "Başmelek Asası",
+       "count": 1,
+       "price": 2900
+      }
+     ]
+    },
+    {
+     "riotId": "Shield2#TR1",
+     "championName": "Sett",
+     "rawChampionName": "Sett",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 11,
+     "kills": 7,
+     "deaths": 2,
+     "assists": 4,
+     "creepScore": 0,
+     "items": [
+      {
+       "itemId": 223053,
+       "displayName": "Sterak'ın Güvencesi",
+       "count": 1,
+       "price": 3200
+      },
+      {
+       "itemId": 226692,
+       "displayName": "Kararma",
+       "count": 1,
+       "price": 2900
+      }
+     ]
+    },
+    {
+     "riotId": "Shield3#TR1",
+     "championName": "Lulu",
+     "rawChampionName": "Lulu",
+     "team": "CHAOS",
+     "isActivePlayer": false,
+     "level": 10,
+     "kills": 2,
+     "deaths": 2,
+     "assists": 10,
+     "creepScore": 0,
+     "items": []
+    }
+   ]
+  }
+ }
+]

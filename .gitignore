@@ -1,9 +1,8 @@
 node_modules/
 dist/
-src-tauri/target/
+target/
+.blz-audit/
 *.log
 .env
 .env.local
 src-tauri/gen/schemas/
-
-.blz-audit/

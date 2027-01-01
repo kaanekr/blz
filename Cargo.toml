@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/blz-core", "crates/blz-ui", "crates/blz-tools", "src-tauri"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
