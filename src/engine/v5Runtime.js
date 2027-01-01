@@ -37,6 +37,7 @@ function describe(out, input) {
   const evaluate = combatContext({
     ...stats, ap: out.effectiveStats?.ap ?? carbon.carbon.enrichStatsWithItems(stats, input.items || [], carbon.findItem, owned).ap, critChance: stats.critChance * 100,
     champ: lookupChampion(out.champ), abilities: champion?.abilities, attackRange: champion?.range,
+    allies: (input.allies || []).map(key=>lookupChampion(key)), sword: globalThis.SamataV5Carbon.getCoeffRecord(1134)?.values,
     enemies: (input.enemies || []).map(key => lookupChampion(key)), enemyBuilds: input.enemyBuilds,
     level: out.level, path: out.path, style: input.buildStyle, owned, items: input.items || [], minutes: out.minutes
   });

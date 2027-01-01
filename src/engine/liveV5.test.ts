@@ -27,7 +27,7 @@ describe("live V5 adapter", () => {
         rawChampionName: champ.key, level: 3, items: [] } : p);
       const threats = analyzeEnemyThreats(game);
       const selections = styleOptions(champ).filter(o => o.id !== "auto");
-      expect(selections).toHaveLength(8);
+      expect(selections).toHaveLength(champ.key==="sett"?9:8);
       const scores = new Map<BuildStyle, number>();
       for (const {id, label} of selections) {
         const state = {...game, buildStyle: id};

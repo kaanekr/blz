@@ -246,10 +246,10 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
         </p>
       ) : (
         <div className="space-y-2.5">
-          {recommendations.map((rec, idx) => {
+          {recommendations.map((rec) => {
             const boundEntry = findBoundEntryForAugment(boundSlots, rec.augment.id);
             const physicalSlot = boundEntry?.slotIndex ?? offeredIds.indexOf(rec.augment.id);
-            const isTop = idx === 0;
+            const isTop = rec.score>0 && rec.score===recommendations[0]?.score;
             const alreadyPicked = pickedAugments.some((p) => p.id === rec.augment.id);
             return (
               <div
@@ -263,7 +263,7 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-[1_1_210px] [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-zinc-400">#{idx + 1}</span>
+                      <span className="font-mono text-xs font-bold text-zinc-400">{rec.score>0?"#"+(1+recommendations.filter(r=>r.score>rec.score).length):"—"}</span>
                       <span className="text-sm font-semibold text-zinc-100">
                         {rec.augment.nameTr}
                       </span>
@@ -283,7 +283,7 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                       </span>
                       {isTop && (
                         <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">
-                          EN IYI SECIM
+                          {rec.score===recommendations[1]?.score?"EŞİT PUAN":"EN YÜKSEK PUAN"}
                         </span>
                       )}
                     </div>
@@ -312,7 +312,7 @@ export const AugmentAdvisor: React.FC<AugmentAdvisorProps> = ({
                   </div>
                 </div>
 
-                <p className="mt-2 text-xs leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">{rec.reasons[0]}</p>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-200 [overflow-wrap:anywhere]">{rec.evidence&&<span className="text-amber-200">{rec.evidence} · </span>}{rec.reasons[0]}</p>
                 {rec.reasons.length > 1 && (
                   <details className="mt-2 text-xs">
                     <summary className="cursor-pointer text-amber-200">Puan ayrıntıları</summary>

@@ -9,6 +9,7 @@ export type PassiveKey = "on_hit" | "dot" | "spellblade" | "heal_amp" | "ally" |
 export type Weights = Record<StatKey, number>;
 
 export interface BuildProfile {
+  fullW: boolean;
   /** Rolü ve hasar türü seçilen build'e göredir. */
   champ: ChampionMeta;
   /** Seçimden bağımsız, şampiyonun kendi hali. */
@@ -136,7 +137,11 @@ export function buildProfile(
 ): BuildProfile {
   const me = activePlayer(snapshot);
   const native = me ? championOf(me) : lookupChampion(snapshot.activeChampion);
-  const style = snapshot.buildStyle && snapshot.buildStyle !== "auto" ? BUILD_STYLES[snapshot.buildStyle] : null;
+  const auto = !snapshot.buildStyle || snapshot.buildStyle === "auto";
+  const fullW = BUILD_STYLES.full_w.fits(native) &&
+    (snapshot.buildStyle === "full_w" || (auto && snapshot.gameMode === "aram_mayhem" && !picked.some(a=>a.id===3063)));
+  const style = fullW ? BUILD_STYLES.full_w :
+    snapshot.buildStyle && snapshot.buildStyle !== "auto" && snapshot.buildStyle !== "full_w" ? BUILD_STYLES[snapshot.buildStyle] : null;
   const champ = style ? { ...native, role: style.role, damage: style.damage(native) } : native;
   const offMeta = champ.role !== native.role || (champ.damage === "AP") !== (native.damage === "AP");
   const live = playerItems(me);
@@ -254,6 +259,7 @@ export function buildProfile(
   else if (gold.hp + gold.armor + gold.mr >= 1500 && !defensive) parts.push("dayanıklı");
 
   return {
+    fullW,
     champ,
     native,
     weights,

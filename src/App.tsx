@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { emit,listen } from "@tauri-apps/api/event";
 import {
   Activity,
   FlaskConical,
@@ -9,7 +10,14 @@ import {
 import { AugmentAdvisor } from "./components/AugmentAdvisor";
 import { CardBadges } from "./components/CardBadges";
 import { CoachPanel } from "./components/CoachPanel";
+import { coachTopics, parseQuestionReply, questionPrompt, type Turn } from "./engine/coachChat";
 import { ItemAdvisor } from "./components/ItemAdvisor";
+import { optionalBuys, alternativeItems } from "./engine/items";
+import { ReviewButton } from "./components/ReviewButton";
+import { ReplayPanel } from "./components/ReplayPanel";
+import { appendTick,freezeDecision,type Session } from "./engine/replay";
+import { scanSession } from "./engine/scanSession";
+import { ReviewLog, matchFrame, itemChoice, cardChoice, type ReviewKind } from "./engine/review";
 import { LobbyScout } from "./components/LobbyScout";
 import { OverlayView } from "./components/OverlayView";
 import { SettingsModal } from "./components/SettingsModal";
@@ -26,7 +34,7 @@ import abilityDictionary from "./data/abilityDictionary.json";
 import { recommendLiveV5 } from "./engine/liveV5";
 import { rateItem, usesOpgg } from "./engine/items";
 import { Decision, advance, buyItem, dealCards, removeItem, startSimulation, whyNotBuy } from "./engine/simulation";
-import { CatalogItem, GAME_DATA_VERSION, findItem } from "./data/itemCatalog";
+import { CatalogItem, GAME_DATA_VERSION, findItem, canRecommendItem } from "./data/itemCatalog";
 import { MOCK_SCENARIOS } from "./data/mockScenarios";
 import {
   analyzeEnemyThreats,
@@ -138,6 +146,7 @@ export default function App() {
   // Boşsa tüm rakipler; doluysa yalnızca seçilen rakiplere göre öneri yapılır.
   const [focusIds, setFocusIds] = useState<string[]>([]);
   const [buildStyle, setBuildStyle] = useState<BuildStyle>("auto");
+  const [plan,setPlan]=useState({locked:[] as number[],rejected:[] as number[]});
   const lastMatch = useRef<{ champion: string; gameTime: number } | null>(null);
 
   const [scanning, setScanning] = useState(false);
@@ -169,7 +178,13 @@ export default function App() {
   const [coachAdvice, setCoachAdvice] = useState<CoachAdvice | null>(null);
   const [coachError, setCoachError] = useState("");
   const coachTicket = useRef(0);
+  const [conversation,setConversation] = useState<Turn[]>([]);
+  const [pendingQuestion,setPendingQuestion] = useState("");
+  const [chatEpoch,setChatEpoch] = useState(0);
+  useEffect(()=>{if(view==="main")setPlan({locked:[],rejected:[]});},[view,chatEpoch,useSimulation,currentScenario,simSnapshot.activeChampion]);
   const [opgg, setOpgg] = useState<OpggData | null>(null);
+  const [archiveError,setArchiveError]=useState("");
+  const recording=useRef<{session:Session;last:number;signature:string;serial:number;written:boolean}|undefined>(undefined);
   const [opggStatus, setOpggStatus] = useState("");
   const [llmLoading, setLlmLoading] = useState(false);
 
@@ -224,6 +239,7 @@ export default function App() {
     const previous = lastMatch.current;
     const { activeChampion: champion, gameTime } = liveSnapshot;
     if (previous && (previous.champion !== champion || gameTime < previous.gameTime - 30)) {
+      setChatEpoch(n=>n+1);
       setOfferedIds([]);
       setPickedIds([]);
       setFocusIds([]);
@@ -252,10 +268,26 @@ export default function App() {
   // Poll LCU & Live Client Data API every 2.5s
   useEffect(() => {
     let cancelled = false;
+    if(view!=="main" && isTauriRuntime()){
+      const pending=listen<[LcuStatus|null,LiveGameSnapshot]>("blz:state",({payload:[l,s]})=>{
+        if(cancelled)return;
+        setLcu(l);setLiveSnapshot(s);
+        if(s.plan)setPlan(s.plan);
+      });
+      return ()=>{cancelled=true;void pending.then(stop=>stop());};
+    }
+    let polling=false;
+    let previous:LiveGameSnapshot|null=null;
     const poll = async () => {
-      const [lcuRes, liveRes] = await Promise.all([pollLcuStatus(), pollLiveGame()]);
+      if(polling||cancelled)return;
+      polling=true;
+      const data=await Promise.all([pollLcuStatus().catch(()=>null), pollLiveGame()]).catch(()=>null).finally(()=>{polling=false;});
+      if(!data)return;
+      const [lcuRes,raw]=data;
       if (cancelled) return;
-      setLcu(lcuRes);
+      const liveRes=scanSession(previous,raw,Date.now(),lcuRes?.gameMode);
+      previous=liveRes;
+      if(lcuRes)setLcu(lcuRes);
       setLiveSnapshot(liveRes);
       // Yalnızca maç başlarken canlıya geçilir; maç sürerken simülasyonu açmak serbesttir.
       if (liveRes.connected && !wasLive.current) setUseSimulation(false);
@@ -272,19 +304,22 @@ export default function App() {
       cancelled = true;
       stop?.();
     };
-  }, []);
+  }, [view]);
+  useEffect(()=>{
+    if(view==="main"&&isTauriRuntime()&&liveSnapshot)
+      void emit("blz:state",[lcu,{...liveSnapshot,plan:useSimulation?{locked:[],rejected:[]}:plan}]);
+  },[view,lcu,liveSnapshot,plan,useSimulation]);
 
   const activeSnapshot: LiveGameSnapshot = useMemo(() => {
-    const learned = training.model;
-    if (useSimulation) return { ...simSnapshot, buildStyle, learned };
+    if (useSimulation) return { ...simSnapshot, buildStyle, learned:null,plan };
     if (!liveSnapshot?.connected) return EMPTY_SNAPSHOT;
     // Canlı API Şamata'yı bazen düz ARAM bildirir; istemcideki kuyruk bilgisi daha kesindir.
     const mode =
       lcu?.gameMode === "aram_mayhem" && ["aram", "unknown"].includes(liveSnapshot.gameMode)
         ? lcu.gameMode
         : liveSnapshot.gameMode;
-    return { ...liveSnapshot, gameMode: mode, buildStyle, learned };
-  }, [useSimulation, liveSnapshot, simSnapshot, lcu?.gameMode, buildStyle, training.model]);
+    return { ...liveSnapshot, gameMode: mode, buildStyle, learned:null,plan };
+  }, [useSimulation, liveSnapshot, simSnapshot, lcu?.gameMode, buildStyle,plan]);
 
   const modeCatalog = useMemo(
     () => catalogForMode(catalog, activeSnapshot.gameMode),
@@ -340,9 +375,13 @@ export default function App() {
     };
   }, [wantsOpgg, champId, champName]);
   const itemRecs = useMemo(
-    () => recommendSituationalItems(activeSnapshot, pickedAugments, threats, opgg),
-    [activeSnapshot, pickedAugments, threats, opgg]
+    () => view==="cards"?[]:recommendSituationalItems(activeSnapshot, pickedAugments, threats, opgg),
+    [view,activeSnapshot, pickedAugments, threats, opgg]
   );
+  const situational = useMemo(() => optionalBuys(activeSnapshot,pickedAugments,threats,itemRecs),
+    [activeSnapshot,pickedAugments,threats,itemRecs]);
+  const planOptions=useMemo(()=>view==="main"?alternativeItems(activeSnapshot,pickedAugments,threats,[],opgg,200):[],
+    [view,activeSnapshot,pickedAugments,threats,opgg]);
   const cardCount = activeSnapshot.activeChampion.toLowerCase() === "jhin" && activeSnapshot.gameMode === "aram_mayhem" ? 4 : 3;
   useEffect(() => {
     setBoundSlots({});
@@ -351,12 +390,12 @@ export default function App() {
   }, [activeSnapshot.activeChampion, useSimulation, view]);
   const boundByAugment = useMemo(() => Object.fromEntries(Object.values(boundSlots).filter((entry) => entry.slot).map((entry) => [entry.augmentId, entry.slot])) as Record<number, AbilitySlot>, [boundSlots]);
   const augmentRecs = useMemo(
-    () => recommendLiveV5(offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment),
+    () => offeredIds.some(Boolean)?recommendLiveV5(offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment):[],
     [offeredIds, activeSnapshot, pickedAugments, modeCatalog, threats, opgg, boundByAugment]
   );
 
   // Arka plandaki taramayı yalnızca ana pencere ayarlar.
-  const scanLive = Boolean(liveSnapshot?.connected) && ["arena", "aram", "aram_mayhem"].includes(activeSnapshot.gameMode);
+  const scanLive = !useSimulation && Boolean(liveSnapshot?.connected) && ["arena", "aram", "aram_mayhem"].includes(activeSnapshot.gameMode);
   useEffect(() => {
     if (view === "main") void configureScanner(modeCatalog, autoScan && scanLive).catch(() => {});
   }, [view, modeCatalog, autoScan, scanLive]);
@@ -478,7 +517,7 @@ export default function App() {
       const msg = await exportItemSet(
         `BLZ - ${build.champ.name}${buildStyle === "auto" ? "" : ` ${build.direction}`}`,
         build.champ.id,
-        [...new Set(itemRecs.map(i => i.itemId))].slice(0,6), map
+        [...new Set(itemRecs.map(i => i.itemId))].filter(id=>canRecommendItem(id,mode)).slice(0,6), map
       );
       setExportMsg(msg);
     } catch (err) {
@@ -571,20 +610,68 @@ export default function App() {
     buildStyle,
     enemies.map((p) => p.riotId).sort(),
   ]);
-  const coachMatch = JSON.stringify([useSimulation, activeSnapshot.activeChampion, enemies.map(p=>p.riotId).sort()]);
+  const topics = useMemo(()=>coachTopics(activeSnapshot.gameMode,modeCatalog),[activeSnapshot.gameMode,modeCatalog]);
+  const coachMatch = JSON.stringify([chatEpoch,useSimulation, activeSnapshot.activeChampion, enemies.map(p=>p.riotId).sort()]);
   const coachMatchRef = useRef("");
+  const reviewLog=useMemo(()=>new ReviewLog(),[chatEpoch,useSimulation,currentScenario]);
+  const frame=useMemo(()=>matchFrame(activeSnapshot,pickedAugments),[activeSnapshot,pickedAugments]);
+  useEffect(()=>{
+    if(view!=="main"||useSimulation||!activeSnapshot.connected||activeSnapshot.staleSince||!frame.players.some(p=>p.me))return;
+    const now=activeSnapshot.gameTime;
+    let r=recording.current;
+    const champion=activeSnapshot.activeChampion;
+    if(!r||r.session.champion!==champion||now<r.last-30){
+      recording.current=r={session:{id:crypto.randomUUID(),start:Date.now(),champion,mode:activeSnapshot.gameMode,stats:null},last:-1,serial:0,signature:"",written:false};
+      return;
+    }
+    const signature=JSON.stringify([buildStyle,plan,pickedIds,offeredIds,boundByAugment,focusIds,
+      frame.players.map(p=>[p.level,p.kills,p.deaths,p.assists,p.items.map(i=>[i.id,i.count])]),!!opgg]);
+    if(signature===r.signature&&now-r.last<10)return;
+    const meta=!r.written||(!r.session.stats&&!!opgg);
+    if(opgg&&!r.session.stats)r.session.stats=opgg;
+    r.last=now;r.signature=signature;
+    const tick=freezeDecision(activeSnapshot,pickedAugments,offeredIds,boundByAugment,focusIds,itemRecs,augmentRecs,opgg);
+    const current=r;
+    void appendTick(r.session,tick,r.serial++,meta).then(()=>{current.written=true;}).catch(e=>{
+      current.written=false;
+      setArchiveError("Maç kaydı yazılamadı · "+String(e));
+    });
+  },[activeSnapshot,view,useSimulation,buildStyle,plan,pickedIds,offeredIds,boundByAugment,focusIds,frame,opgg,chatEpoch,pickedAugments,itemRecs,augmentRecs]);
+  useEffect(()=>{
+    if(view!=="main" || activeSnapshot.staleSince || !frame.players.length)return;
+    reviewLog.observe(frame);
+    const context={frame,direction:build.direction,focus:enemies.filter(p=>focusIds.includes(p.riotId)).map(p=>p.championName)};
+    const items=itemRecs.map(r=>[r.itemId,r.score]);
+    reviewLog.record(frame.second,"item",JSON.stringify([items,build.direction]),{...context,items:itemRecs});
+    if(augmentRecs.length)reviewLog.record(frame.second,"augment",JSON.stringify([offeredIds,boundByAugment,augmentRecs.map(r=>r.score),pickedIds,build.direction]),
+      {...context,offeredIds,boundByAugment,cards:augmentRecs.map(r=>({...cardChoice(r),id:r.augment.id,slot:r.resolvedSlot}))});
+  },[view,frame,reviewLog,itemRecs,augmentRecs,build.direction,offeredIds,pickedIds,boundByAugment,enemies,focusIds]);
+  function captureReview(kind:ReviewKind){
+    const choices=kind==="item" ? alternativeItems(activeSnapshot,pickedAugments,threats,[],opgg,6).map(itemChoice)
+      : [...augmentRecs].sort((a,b)=>b.score-a.score).map(cardChoice);
+    return {kind,choices,second:frame.second,createdAt:new Date().toISOString(),version:"6.14.1",catalog:GAME_DATA_VERSION,plan,
+      simulation:useSimulation,frame,style:buildStyle,direction:build.direction,threats,
+      focus:enemies.filter(p=>focusIds.includes(p.riotId)).map(p=>p.championName),
+      changes:reviewLog.changes,decisions:reviewLog.decisions,items:itemRecs,situational,
+      offeredIds,boundByAugment,cards:augmentRecs,conversation,coachAdvice,provider:llmSettings.provider,model:llmSettings.model};
+  }
   useEffect(() => {
     if (!activeSnapshot.activeChampion || !enemies.length || coachMatchRef.current === coachMatch) return;
     coachMatchRef.current = coachMatch;
     coachTicket.current += 1;
+    setConversation([]);
+    setPendingQuestion("");
     setCoachAdvice(null);
     setCoachError("");
     setLlmLoading(false);
     setAskedKey("");
   }, [coachMatch, activeSnapshot.activeChampion, enemies.length]);
 
-  const handleAskLlm = async () => {
+  const handleAskLlm = async (question = "") => {
+    question = question.trim();
+    if (llmLoading || !enemies.length || !llmSettings.enabled) return;
     const ticket = ++coachTicket.current;
+    setPendingQuestion(question);
     setAskedKey(coachKey);
     setLlmLoading(true);
     setCoachAdvice(null);
@@ -592,6 +679,21 @@ export default function App() {
     let advice: CoachAdvice | null = null;
     let error = "";
     try {
+      if (question) {
+        const prompt=questionPrompt(question,conversation,topics,activeSnapshot,pickedAugments,offeredIds,
+          modeCatalog,threats,boundByAugment,await loadAbilities(),focusIds);
+        if (ticket !== coachTicket.current) return;
+        const res=await requestLlmAdvice(llmSettings,prompt);
+        if (ticket !== coachTicket.current) return;
+        const nextItem=itemRecs.find(rec=>findItem(rec.itemId)?.kind==="legendary");
+        const answer=res.ok ? parseQuestionReply(res.advice,activeSnapshot.gameMode,nextItem?.itemId,build.owned) : "";
+        if (!answer) throw new Error(res.error || "Koç yanıt vermedi. Sorunu tekrar gönderebilirsin.");
+        reviewLog.record(frame.second,"question",String(ticket),{frame,question,answer,raw:res.advice,direction:build.direction,offeredIds,threats});
+        setConversation(prev=>[...prev.slice(-9),{question,answer,second:frame.second}]);
+        setPendingQuestion("");
+        setLlmLoading(false);
+        return;
+      }
       const request = buildCoachRequest(
         activeSnapshot,
         pickedAugments,
@@ -614,6 +716,7 @@ export default function App() {
       error = err instanceof Error ? err.message : String(err);
     }
     if (ticket !== coachTicket.current) return;
+    reviewLog.record(frame.second,"coach",String(ticket),{frame,advice,direction:build.direction,offeredIds,threats});
     setCoachAdvice(advice);
     setCoachError(error);
     setLlmLoading(false);
@@ -630,6 +733,7 @@ export default function App() {
   if (view === "overlay") {
     return (
       <OverlayView
+        situational={situational}
         snapshot={activeSnapshot}
         threats={threats}
         items={itemRecs}
@@ -699,7 +803,7 @@ export default function App() {
             />
             <span className="text-zinc-400">
               {liveSnapshot?.connected
-                ? `Canlı Maç: ${liveSnapshot.activeChampion}`
+                ? liveSnapshot.staleSince ? `Bağlantı bekleniyor · son veri ${liveSnapshot.activeChampion}` : `Canlı Maç: ${liveSnapshot.activeChampion}`
                 : useSimulation
                   ? "Simülasyon Aktif"
                   : "Maç Bekleniyor"}
@@ -791,7 +895,7 @@ export default function App() {
               onStart={handleStartSimulation}
               onAdvance={(seconds) => {
                 setSimMessage("");
-                setSimSnapshot(advance({ ...simSnapshot, learned: training.model }, seconds));
+                setSimSnapshot(advance({ ...simSnapshot, learned:null }, seconds));
               }}
               onDeal={() => {
                 const cards = dealCards(modeCatalog, pickedIds, Math.random, cardCount);
@@ -823,6 +927,7 @@ export default function App() {
               </select>
             </label>
           )}
+          {augmentRecs.length>0 && <ReviewButton key={"augment"+coachMatch} kind="augment" capture={()=>captureReview("augment")}/>}
           <AugmentAdvisor
             cardCount={Math.max(cardCount, offeredIds.length)}
             boundSlots={boundSlots}
@@ -853,13 +958,19 @@ export default function App() {
           />
 
           <CoachPanel
+            provider={llmSettings.provider}
+            key={coachMatch}
+            topics={topics}
+            history={conversation}
+            pending={pendingQuestion}
+            onClear={()=>{setConversation([]);setPendingQuestion("");setCoachAdvice(null);setCoachError("");setAskedKey("");}}
             source={llmSettings.provider === "agy" ? `AGY: ${llmSettings.model}` : llmSettings.provider}
             enabled={llmSettings.enabled}
             hasMatch={enemies.length > 0}
             loading={llmLoading}
             advice={coachAdvice}
             error={coachError || (askedKey && askedKey !== coachKey ? "Durum değişti. Koç yanıtı soruyu sorduğun ana ait." : "")}
-            instant={Boolean(askedKey && !coachAdvice) ? [augmentRecs[0]?.augment.nameTr, itemRecs[0]?.nameTr].filter(Boolean).join(" · ") : ""}
+            instant={Boolean(askedKey && !coachAdvice && !pendingQuestion && !conversation.length) ? [augmentRecs.filter(r=>r.score>0&&r.score===augmentRecs[0].score).map(r=>r.augment.nameTr).join(" / "), itemRecs[0]?.nameTr].filter(Boolean).join(" · ") : ""}
             onAsk={handleAskLlm}
             onOpenSettings={() => setSettingsOpen(true)}
           />
@@ -867,7 +978,10 @@ export default function App() {
 
         {/* Right Column: Situational Item Advisor */}
         <section className="lg:col-span-5">
+          {itemRecs.length>0 && <ReviewButton key={"item"+coachMatch} kind="item" capture={()=>captureReview("item")}/>}
           <ItemAdvisor
+            planning={{snapshot:activeSnapshot,build,change:setPlan,options:planOptions}}
+            situational={situational}
             items={itemRecs}
             build={build}
             buildStyle={buildStyle}
@@ -880,6 +994,7 @@ export default function App() {
             onExportToLcu={handleExportItemSet}
             onBuy={useSimulation ? (id) => handleSimulatedBuy(findItem(id)) : undefined}
           />
+          <ReplayPanel error={archiveError} playing={!!liveSnapshot?.connected}/>
           <div className="mt-4">
             <TrainingPanel
               data={training.data}

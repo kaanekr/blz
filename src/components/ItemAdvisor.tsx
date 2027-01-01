@@ -1,10 +1,15 @@
 import React from "react";
 import { Coins, Download, Sword } from "lucide-react";
 import { BuildProfile } from "../engine/buildProfile";
+import { isFinished } from "../engine/items";
 import { BuildPicker } from "./BuildPicker";
+import { ItemPlan,PlanBar,type PlanProps } from "./ItemPlan";
+import type { OptionalBuy } from "../engine/items";
 import { BuildStyle, ItemRecommendation, RecommendationPriority } from "../types/game";
 
 interface ItemAdvisorProps {
+  planning:PlanProps;
+  situational: { options: OptionalBuy[]; note: string };
   items: ItemRecommendation[];
   build: BuildProfile;
   buildStyle: BuildStyle;
@@ -28,6 +33,8 @@ const PRIORITY_STYLE: Record<RecommendationPriority, string> = {
 };
 
 export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
+  planning,
+  situational,
   items,
   build,
   buildStyle,
@@ -40,6 +47,7 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
   onExportToLcu,
   onBuy,
 }) => {
+  const free=Math.max(0,6-build.owned.filter(i=>isFinished(i)||i.kind==="boots").length);
   return (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -66,6 +74,7 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
       </div>
 
       {hasPlayers && <BuildPicker champ={build.native} value={buildStyle} onChange={onChangeStyle} />}
+      {hasPlayers && <PlanBar {...planning}/>}
 
       {hasPlayers && (
         <p className="mb-3 text-xs text-zinc-400">
@@ -101,7 +110,7 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs text-zinc-500">#{idx + 1}</span>
+                  <span className="font-mono text-xs text-zinc-400">{idx<free?"#"+(idx+1):"Takas adayı"}</span>
                   <span className="text-sm font-semibold text-zinc-100">{item.nameTr}</span>
                   <span
                     className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -136,6 +145,7 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
               </div>
 
               <div className="mt-1.5 space-y-0.5">
+                <ItemPlan {...planning} id={item.itemId}/>
                 {item.reasons.map((reason, i) => (
                   <p key={i} className="text-xs text-zinc-400">
                     - {reason}
@@ -145,6 +155,23 @@ export const ItemAdvisor: React.FC<ItemAdvisorProps> = ({
             </div>
           ))}
         </div>
+      )}
+      {(situational.options.length > 0 || situational.note) && (
+        <section className="mt-4 space-y-2 border-t border-zinc-800 pt-3">
+          <h3 className="text-xs font-semibold tracking-wide text-teal-300">Duruma göre alternatifler</h3>
+          {situational.note && <p className="text-xs text-zinc-400">{situational.note}</p>}
+          {situational.options.map(o=>(
+            <div key={o.itemId} className="rounded-lg border border-teal-900/60 bg-teal-950/20 p-3">
+              <p className="text-xs text-teal-300">{o.purpose}</p>
+              <div className="my-1 flex items-center gap-2 text-sm">
+                <strong className="mr-auto">{o.name}</strong>
+                <span className="font-mono text-xs text-amber-300">{o.cost}g</span>
+                {onBuy && <button type="button" onClick={()=>onBuy(o.itemId)} className="rounded bg-teal-300 px-2 py-1 text-xs text-zinc-950">Al</button>}
+              </div>
+              <p className="text-xs leading-relaxed text-zinc-400">{o.reason}</p>
+            </div>
+          ))}
+        </section>
       )}
     </div>
   );

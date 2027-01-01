@@ -51,9 +51,12 @@ export interface LivePlayer {
 }
 
 /** Oyuncunun seçtiği build yönü; "auto" eşyalardan okur. */
-export type BuildStyle = "auto" | "ad" | "crit" | "on_hit" | "lethality" | "ap" | "bruiser" | "tank" | "support";
+export type BuildStyle = "auto" | "full_w" | "ad" | "crit" | "on_hit" | "lethality" | "ap" | "bruiser" | "tank" | "support";
 
 export interface LiveGameSnapshot {
+  gameWindowOpen?: boolean;
+  staleSince?: number;
+  plan?: {locked:number[]; rejected:number[]};
   mapId?: number | null;
   /** Oyundan gelmez; oyuncunun seçimi motora anlık görüntüyle taşınır. */
   buildStyle?: BuildStyle;
@@ -204,6 +207,7 @@ export interface ItemRecommendation {
 }
 
 export interface AugmentRecommendation {
+  evidence?: string;
   augment: AugmentCatalogEntry;
   score: number;
   grade: "S+" | "S" | "A" | "B" | "C" | "D";
@@ -224,6 +228,7 @@ export interface LlmSettings {
 }
 
 export interface LlmAdviceResponse {
+  usage?: Record<string,number> | null;
   ok: boolean;
   advice: string;
   error: string | null;

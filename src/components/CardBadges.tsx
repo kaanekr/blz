@@ -17,7 +17,7 @@ export const CardBadges: React.FC<CardBadgesProps> = ({ cards, recommendations }
     {cards.map((card) => {
       const rank = recommendations.findIndex((r) => r.augment.id === card.matchedId);
       const rec = recommendations[rank];
-      const best = rank === 0;
+      const best = rec && rec.score>0 && rec.score===recommendations[0]?.score;
       return (
         <div
           key={card.slotIndex}
@@ -35,7 +35,7 @@ export const CardBadges: React.FC<CardBadgesProps> = ({ cards, recommendations }
               </span>
               <div className="min-w-0">
                 <div className={`text-[clamp(11px,1vw,14px)] leading-tight font-semibold [overflow-wrap:anywhere] ${best ? "text-amber-200" : "text-zinc-200"}`}>
-                  #{rank + 1} · {rec.augment.nameTr}
+                  {rec.score>0?"#"+(1+recommendations.filter(r=>r.score>rec.score).length):"—"} · {rec.augment.nameTr}
                 </div>
               </div>
             </div>

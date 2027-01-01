@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { AUGMENT_CATALOG, catalogForMode } from "../data/augmentCatalog";
 import { findItem } from "../data/itemCatalog";
+import { CHAMPIONS } from "../data/championProfiles";
+import { observedBuild, playerItems } from "./threats";
+import { alternativeItems, createItemContext, optionalBuys, scoreItem } from "./items";
 import { MOCK_SCENARIOS } from "../data/mockScenarios";
 import { AugmentCatalogEntry, BuildStyle, GameMode, LiveGameSnapshot, LivePlayer } from "../types/game";
 import {
@@ -85,11 +88,110 @@ function augment(nameEn: string, mode: "arena" | "aram" = "aram"): AugmentCatalo
 const itemNames = (snap: LiveGameSnapshot, picked: AugmentCatalogEntry[] = []) =>
   recommendSituationalItems(snap, picked).map((i) => i.nameEn);
 
+it("Şamata'da yoğun kontrol arındırma eşyalarını önerilere taşımaz",()=>{
+  for (const champ of ["Sett","Jinx","Soraka"]) {
+    const s=game(champ,[],[["Leona"],["Morgana"],["Lux"],["Nautilus"],["Ashe"]]);
+    const t=analyzeEnemyThreats(s);
+    const path=recommendSituationalItems(s,[],t);
+    const alternatives=alternativeItems(s,[],t,path,null,200);
+    const {options}=optionalBuys(s,[],t,path);
+    expect(t.scores.hardCc).toBeGreaterThan(45);
+    expect(path.length).toBe(6);
+    for (const item of [...path,...alternatives,...options])
+      expect(findItem(item.itemId)!.passives).not.toContain("cleanse");
+    expect(options.some(o=>o.purpose==="Kontrole karşı")).toBe(false);
+  }
+});
+
+describe("Şamata Çelikyürek", () => {
+  const front: Enemy[] = [["Ornn"], ["Shen"], ["Garen"], ["Lux"], ["Jinx"]];
+  const far: Enemy[] = [["Lux"], ["Jinx"], ["Xerath"], ["Caitlyn"], ["Ziggs"]];
+  const scenario = (champion: string, enemies = front, owned: number[] = [], minutes = 6) =>
+    ({...game(champion, owned, enemies), gameTime: minutes * 60});
+  const score = (snap: LiveGameSnapshot) => scoreItem(findItem(3084)!, createItemContext(snap,[])).score;
+  it("Sett Full W için can vermeyen AD eşyalarını tüm önerilerden çıkarır",()=>{
+    for (const buildStyle of ["auto","full_w"] as const) {
+      for (const owned of [[],[3084],[3084,2501]]) {
+        const s={...scenario("Sett",front,owned),buildStyle};
+        const t=analyzeEnemyThreats(s);
+        const path=recommendSituationalItems(s,[],t);
+        expect(buildProfile(s,[],t).fullW).toBe(true);
+        expect(path.map(i=>i.itemId)).toContain(3748);
+        const all=[...path,...alternativeItems(s,[],t,path,null,200),...optionalBuys(s,[],t,path).options];
+        expect(all.map(i=>i.itemId)).not.toContain(6333);
+      }
+    }
+    const s={...scenario("Sett"),buildStyle:"bruiser" as const};
+    expect(buildProfile(s,[],analyzeEnemyThreats(s)).fullW).toBe(false);
+  });
+  it("aynı rakibin tank ve AP dizilimlerini ayırır",()=>{
+    const lobby=(gear:number)=>scenario("Sett",[["Bard"],["Quinn"],["Brand"],["Malphite",gear],["Jhin"]],[],5);
+    expect(itemNames(lobby(3075))[0]).toBe("Heartsteel");
+    expect(itemNames(lobby(6655))).not.toContain("Heartsteel");
+    expect(itemNames(lobby(3075)).slice(0,3)).toContain("Overlord's Bloodmail");
+  });
+  it("biriken canı uygun hasar türüne dönüştürür",()=>{
+    for (const [champ,id] of [["Sett",2501],["Mordekaiser",4633]] as const) {
+      const evaluate=(owned:number[])=>scoreItem(findItem(id)!,createItemContext(scenario(champ,front,owned),[]));
+      expect(evaluate([3084]).score).toBeGreaterThan(evaluate([]).score);
+      expect(evaluate([3084]).reasons.join()).toContain("can dönüşümü");
+      expect(evaluate([]).reasons.join()).not.toContain("can dönüşümü");
+    }
+  });
+  it("rewards repeated contact on short-range fighters and tanks", () => {
+    for (const champion of ["Urgot","Sett","Ornn","Dr. Mundo"]) {
+      const early = scenario(champion);
+      expect(itemNames(early).slice(0,2)).toContain("Heartsteel");
+      expect(score(early)).toBeGreaterThan(score(scenario(champion,far)));
+      expect(score(early)).toBeGreaterThan(score(scenario(champion,front,[],18)));
+    }
+    expect(itemNames(scenario("Urgot",front,[3071],8)).slice(0,2)).toContain("Heartsteel");
+    expect(itemNames(scenario("Urgot",far))).not.toContain("Heartsteel");
+    expect(itemNames(scenario("Jinx"))).not.toContain("Heartsteel");
+    expect(itemNames(scenario("Urgot",front,[3084]))).not.toContain("Heartsteel");
+    expect(score(scenario("Urgot",[["Ornn"],["Shen"],["Garen"],["Lux",6653],["Jinx",3153]])))
+      .toBeLessThan(score(scenario("Urgot")));
+  });
+});
+
 const totalStat = (snap: LiveGameSnapshot, stat: "armor" | "mr" | "ap" | "ad") =>
   recommendSituationalItems(snap, []).reduce((sum, r) => sum + (findItem(r.itemId)?.stats[stat] ?? 0), 0);
 
 const augmentScore = (name: string, snap: LiveGameSnapshot, picked: AugmentCatalogEntry[] = []) =>
   recommendAugments([augment(name).id], snap, picked, AUGMENT_CATALOG)[0].score;
+
+describe("Rakibin mevcut envanteri",()=>{
+  it("tüm şampiyonlarda belirgin yönü eşyalardan okur",()=>{
+    for(const c of CHAMPIONS){
+      for(const [id,kind] of [[3802,"AP"],[3118,"AP"],[1037,"AD"],[3031,"AD"],[3124,"Karma"]] as const){
+        const s=game("Caitlyn",[],[[c.name,id]]);
+        const enemy=s.players[1];
+        enemy.kills=8;
+        expect(observedBuild(playerItems(enemy)).label,c.name).toBe(kind);
+        const t=analyzeEnemyThreats(s);
+        expect(t.fedThreats[0].damageType,c.name).toBe(kind==="Karma"?"Hybrid":kind);
+        if(kind!=="Karma") expect(t.scores[kind==="AP"?"apDamage":"adDamage"]).toBe(100);
+      }
+    }
+  });
+  it("alışveriş, odak değişimi ve koç aynı yönü izler",()=>{
+    const s=game("Caitlyn",[],[["Ezreal",3118,1052,1001,2022],["Lux",3031]]);
+    const p=s.players[1];
+    const focused=()=>analyzeEnemyThreats(s,[p.riotId]);
+    const t=focused();
+    expect(t.sources.adDamage).toEqual([]);
+    expect(t.sources.apDamage).toEqual(["Ezreal"]);
+    expect(analyzeEnemyThreats(s,[s.players[2].riotId]).scores.adDamage).toBe(100);
+    const request=buildCoachRequest(s,[],[],[],t,buildProfile(s,[],t));
+    expect(request.prompt).toContain("Ezreal | eşya dizilimi AP");
+    p.items=player("Ezreal",[3031],false).items;
+    expect(focused().scores.adDamage).toBe(100);
+    p.items=player("Ezreal",[1001,1042,1027],false).items;
+    expect(observedBuild(playerItems(p)).label).toBeUndefined();
+    expect(focused().scores.adDamage).toBe(100);
+    expect(observedBuild([findItem(3075)!]).label).toBe("Tank");
+  });
+});
 
 describe("rakibe göre öneri", () => {
   it("iyileşme ve can yığan lobiyi okur, Arena eşya ID'lerini tanır", () => {
@@ -102,15 +204,39 @@ describe("rakibe göre öneri", () => {
     expect(recs.every((r) => r.itemId >= 220000)).toBe(true);
   });
 
-  it("yoğun iyileşmeye karşı her build'e tek bir Ağır Yara eşyası koyar", () => {
+  it("Şamata dışında yoğun iyileşmeye karşı tek bir Ağır Yara eşyası koyar", () => {
     const snaps = [
       MOCK_SCENARIOS[0].snapshot,
-      ...["Jinx", "Brand", "Darius", "Zed", "Ornn", "Ezreal", "Gwen"].map((c) => game(c, [], TANKS)),
+      ...["Jinx", "Brand", "Darius", "Zed", "Ornn", "Ezreal", "Gwen"].map((c) => game(c, [], TANKS,"aram")),
     ];
     for (const snap of snaps) {
       const recs = recommendSituationalItems(snap, []);
       expect(recs.filter((r) => r.tags.includes("anti_heal")), snap.activeChampion).toHaveLength(1);
     }
+  });
+
+  it("Şamata'da Ağır Yara ana alışa veya koçun yedeklerine karışmaz", () => {
+    for (const [champ,part] of [["Brand",3916],["Jinx",3123],["Ornn",3076],["Urgot",3123]] as const) {
+      const s = game(champ,[],TANKS);
+      const t = analyzeEnemyThreats(s);
+      const main = recommendSituationalItems(s,[],t);
+      expect([...main,...alternativeItems(s,[],t,main)].some(i=>i.tags.includes("anti_heal"))).toBe(false);
+      const {options} = optionalBuys(s,[],t,main);
+      expect(options[0]).toMatchObject({itemId:part,cost:800});
+      expect(options.length).toBeLessThanOrEqual(2);
+      expect(options.some(o=>main.some(i=>i.itemId===o.itemId))).toBe(false);
+    }
+  });
+
+  it("takımda bileşen varsa ya da iyileşme azsa Ağır Yara tekrarlanmaz", () => {
+    const choices = (s:LiveGameSnapshot) => optionalBuys(s,[],analyzeEnemyThreats(s),recommendSituationalItems(s,[]));
+    const s = game("Brand",[],TANKS);
+    s.players.push({...player("Ashe",[3123],false),team:"ORDER"});
+    expect(choices(s).note).toContain("Takım arkadaşında");
+    for (const snap of [s,game("Brand",[3916],TANKS),game("Brand",[],AP_BURST)]) {
+      expect(choices(snap).options.some(o=>findItem(o.itemId)?.passives.includes("anti_heal"))).toBe(false);
+    }
+    expect(choices(game("Brand",[],TANKS,"arena")).options).toHaveLength(0);
   });
 
   it("kalkan ağırlıklı rakibe karşı Zed'e Yılan Dişi önerir", () => {

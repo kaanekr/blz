@@ -1,6 +1,7 @@
 import type { AbilitySlotName } from "./abilityBridge";
 import type { BoundSlotMap } from "../engine/boundSlotState";
 import { invoke } from "@tauri-apps/api/core";
+import { metered } from "./coachUsage";
 import { OpggData, opggChampionName, parseOpggStats } from "../data/opgg";
 import { emit, listen } from "@tauri-apps/api/event";
 import { LogicalSize, PhysicalPosition, availableMonitors, getCurrentWindow } from "@tauri-apps/api/window";
@@ -157,7 +158,7 @@ export async function requestLlmAdvice(
       error: "LLM isteği Tauri backend üzerinden çalışır.",
     };
   }
-  return invoke<LlmAdviceResponse>("request_llm_advice", {
+  return metered(settings.provider,prompt,()=>invoke<LlmAdviceResponse>("request_llm_advice", {
     request: {
       provider: settings.provider,
       apiKey: settings.apiKey,
@@ -165,7 +166,7 @@ export async function requestLlmAdvice(
       baseUrl: settings.baseUrl || null,
       prompt,
     },
-  });
+  }));
 }
 
 export async function fetchAgyModels(): Promise<string[]> {

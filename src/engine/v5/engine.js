@@ -625,7 +625,7 @@ import { findItem as catalogLookup } from "../../data/itemCatalog";
         tankWeight += 1.0;
         burstThreat += 0.25;
         observedBuilds++;
-      } else if (normBuild === "Full AP" || normBuild === "Full AD") {
+      } else if (normBuild === "Full AP" || normBuild === "Full AD" || normBuild === "Karma") {
         squishyWeight += 1.0;
         burstThreat += 0.85;
         observedBuilds++;

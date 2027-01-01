@@ -49,6 +49,7 @@ interface Ability {
   mobilityType: string; isEmpoweredAttack: boolean; isAoE: boolean; scalings: string[];
 }
 interface Fight {
+  allies?:ChampionMeta[]; sword?:Record<string,number>; totalAd?:number; maxHp?:number;
   champ: ChampionMeta; enemies: ChampionMeta[]; abilities?: Record<string, Ability>;
   level: number; path?: string; style?: string; attackSpeed: number; abilityHaste: number;
   ap?: number; attackRange?: number;
@@ -85,8 +86,11 @@ export function combatContext(f: Fight) {
     f.style === "crit" || f.style === "on_hit" || (f.path === "Full AD" && f.style !== "lethality" && f.style !== "bruiser");
   const dive = mean(f.enemies.map(e => !e.id ? 0.45 :
     (!e.ranged ? 0.72 : 0.08) + (e.traits.includes("dash") ? 0.25 : 0)), 0.45);
-  const enemyBulk = mean(f.enemies.map((e,i) => f.enemyBuilds?.[i] === "Full Tank" || e.role === "tank"
-    ? 1 : e.role === "bruiser" ? 0.75 : e.id ? 0.2 : 0.5), 0.5);
+  const enemyBulk = mean(f.enemies.map((e,i) => {
+    const path=f.enemyBuilds?.[i];
+    if (path && path!=="Bilinmiyor") return path==="Full Tank" ? 1 : 0.2;
+    return e.role==="tank" ? 1 : e.role === "bruiser" ? 0.75 : e.id ? 0.2 : 0.5;
+  }), 0.5);
   const pressure = mean(f.enemies.map(e => (e.traits.includes("burst") ? 0.55 : 0)
     + (e.traits.includes("hard_cc") ? 0.45 : 0)), 0.5);
   const reach = basics.length ? far.length / basics.length : poke ? 1 : 0.5;
@@ -102,7 +106,10 @@ export function combatContext(f: Fight) {
     + (selfHeal.scalings?.includes("ap") ? 0.08 * unit((f.ap ?? 0) / 350) : 0)
     : has("healing") || has("shielding") ? 0.08 : 0;
   const drain = inventory.reduce((sum,i) => sum + (i.stats.lifesteal || 0) * (auto ? 1 : 0.4) + (i.stats.omnivamp || 0), 0);
-  const survive = unit(0.78 + (front ? 0.14 : 0) + tank * 0.35 - pressure * 0.24 + recovery + drain / 100);
+  // Koruma yalnızca rakipten gelen baskının bir bölümünü geri kazandırır.
+  const peel=unit((f.allies??[]).reduce((n,a)=>n+(a.traits.includes("ally_support")?0.25:a.traits.includes("hard_cc")?0.1:0),0));
+  const relief=pressure*peel*0.55;
+  const survive = unit(0.78 + (front ? 0.14 : 0) + tank * 0.35 - (pressure-relief) * 0.24 + recovery + drain / 100);
   const target = unit(0.67 + 0.33 * enemyBulk - (has("burst") ? 0.13 : 0));
   const attacks = auto ? 0.98 : front ? (empowered ? 0.98 : 0.83) : (poke ? 0.23 : 0.44) + 0.42 * dive;
   const attackRate = f.attackSpeed * attacks;
@@ -124,7 +131,7 @@ export function combatContext(f: Fight) {
   const nearReason = `Yakın temas · ${f.enemies.filter(e => e.id && !e.ranged).length} yakın dövüşçü, ${f.enemies.filter(e => e.traits.includes("dash")).length} atılabilen rakip`;
   const factor = (label: string, value: number) => ({ label, value: unit(value) });
   const contact = factor(nearReason, close);
-  const staying = factor("Çatışmada kalma", survive);
+  const staying = factor(relief?"Çatışmada kalma (takım koruması dahil)":"Çatışmada kalma", survive);
   const alive = factor("Hedefin komboya dayanması", target);
   const aa = factor("Normal saldırı fırsatı", attacks);
   const distant = factor("Uzaktan isabet fırsatı", longRange);
@@ -196,13 +203,32 @@ export function combatContext(f: Fight) {
       }
       case "close":
         if (id === 1134 && c.ranged) {
-          const range = Math.max(200, f.attackRange || 500);
-          const lost = 1 - 200 / range;
-          // A short dash is not permanent access to melee attacks.
-          const retained = 1 - lost * (1 - close * survive);
-          parts = [factor("Menzil kaybından sonra saldırıya devam", retained)];
-          note = `Yakın dövüşe geçiş · temel menzil ${range} → 200`;
-        } else { parts = [contact]; share = [1134,1308,1401,3039].includes(id) ? 0.55 : 0.9; }
+          const b=f.sword;
+          const melee=b?.MeleeAttackRange??200;
+          const range=Math.max(melee,f.attackRange||c.attackRange||500);
+          const lost=1-melee/range;
+          const access=unit(close+(1-close)*((b?.BonusMS??0.2)+peel*0.35));
+          const hp=f.maxHp??(580+95*(f.level-1)+f.bonusHp);
+          const before=5*attackRate*(f.totalAd??60+3*f.level)*(1+0.75*f.critChance/100)*survive;
+          // Katsayı tablosundaki temel kazançlar. Menzile bağlı ek yükün formülü bilinmiyor.
+          const raw=before*(1+(b?.BonusAD??0.24))*(1+(b?.BonusAS??0.2));
+          const contactTime=1-lost*(1-access);
+          const sustain=raw*contactTime*0.6*(b?.BonusLifesteal??0.2);
+          const bulk=1+(b?.BonusHP??0.24)+sustain/Math.max(1,hp);
+          const exposure=1+lost*(1+pressure)*(1-peel*0.55)*(1-tank*0.55);
+          const safe=unit(bulk/exposure);
+          const after=raw*contactTime*safe;
+          // Carbon teorik artışı zaten sayıyor. Kaybedilen vuruş süresinden sonra
+          // sadece kullanılabilir kısmı koru. Saldırmayan kitlerde savunma ayrı değer taşır.
+          const damageUse=raw>0?unit(after/raw):0;
+          const attackShare=unit(attacks*(auto?1:1-reach*0.5));
+          const defenseUse=unit(bulk/exposure);
+          const retained=attackShare*damageUse+(1-attackShare)*defenseUse;
+          const statShare=((b?.BonusAD??0.24)+(b?.BonusAS??0.2)+(b?.BonusLifesteal??0.2))/
+            ((b?.BonusAD??0.24)+(b?.BonusAS??0.2)+(b?.BonusLifesteal??0.2)+(b?.BonusHP??0.24)+(b?.BonusMS??0.2));
+          parts=[factor("Erişim ve hayatta kalma",retained),factor("Saldırı niteliklerini kullanma",1-statShare*(1-attackShare))];
+          note=`Menzil ${range} → ${melee} · 5 sn tahmini normal saldırı hasarı (zırh öncesi) ${Math.round(before)} → ${Math.round(after)} · can ${Math.round(hp)} → ${Math.round(hp*(1+(b?.BonusHP??0.24)))} · erişim ${contactTime.toFixed(2)} · güvenli süre oranı ${safe.toFixed(2)}`;
+        } else { parts = [contact,factor("Temas sırasında hayatta kalma",1-(1-survive)*(1-natural))]; share = [1134,1308,1401,3039].includes(id) ? 0.55 : 0.9; }
         break;
       case "aura": parts = [contact, staying]; break;
       case "engage": parts = [staying, factor("İçeri girme uyumu", front || has("dash") ? 1 : 0.68)]; share = 0.7; break;

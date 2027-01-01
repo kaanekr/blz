@@ -7,6 +7,7 @@ pub mod models;
 pub mod ocr_windows;
 pub mod opgg;
 pub mod overlay;
+mod scan_policy;
 pub mod riot_api;
 
 use crate::models::{
@@ -16,13 +17,36 @@ use crate::models::{
 };
 
 #[tauri::command]
+fn save_review(app: tauri::AppHandle, report: serde_json::Value) -> Result<String,String> {
+    use tauri::Manager;
+    use std::io::Write;
+    let kind = match report["kind"].as_str() {
+        Some("item") => "esya",
+        Some("augment") => "eklenti",
+        _ => return Err("Geçersiz öneri türü".into()),
+    };
+    let bytes=serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
+    if bytes.len()>8_000_000 { return Err("Kayıt çok büyük".into()); }
+    let dir=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("OneriKayitlari");
+    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+    let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_micros();
+    let file=dir.join(format!("{stamp}-{kind}.json"));
+    let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| e.to_string())?;
+    out.write_all(&bytes).map_err(|e|e.to_string())?;
+    Ok(file.display().to_string())
+}
+
+#[tauri::command]
 async fn get_lcu_status() -> LcuStatus {
     lcu::poll_lcu_status().await
 }
 
 #[tauri::command]
 async fn get_live_game() -> LiveGameSnapshot {
-    live_client::poll_live_game().await
+    let mut snapshot = live_client::poll_live_game().await;
+    #[cfg(windows)]
+    { snapshot.game_window_open = ocr_windows::engine::game_window().is_some(); }
+    snapshot
 }
 
 #[tauri::command]
@@ -114,12 +138,33 @@ fn set_overlay_locked(app: tauri::AppHandle, locked: bool) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Windows oturumuna ait tanıtıcı süreç sonlanınca sistem tarafından bırakılır.
+    #[cfg(windows)]
+    unsafe {
+        use windows::{core::w,Win32::{Foundation::{GetLastError,ERROR_ALREADY_EXISTS},
+            System::Threading::CreateMutexW,UI::WindowsAndMessaging::{FindWindowW,ShowWindow,SetForegroundWindow,SW_RESTORE}}};
+        let guard=CreateMutexW(None,false,w!("Local\\BLZ.Tactician.Main"));
+        if guard.is_ok() && GetLastError()==ERROR_ALREADY_EXISTS {
+            if let Ok(hwnd)=FindWindowW(None,w!("BLZ Tactician")) {
+                let _=ShowWindow(hwnd,SW_RESTORE);
+                let _=SetForegroundWindow(hwnd);
+            }
+            return;
+        }
+    }
     tauri::Builder::default()
+        .on_window_event(|window,event|{
+            if window.label()=="main" && matches!(event,tauri::WindowEvent::CloseRequested{..}) {
+                use tauri::Manager;
+                window.app_handle().exit(0);
+            }
+        })
         .setup(|app| {
             overlay::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            save_review,
             get_lcu_status,
             get_live_game,
             get_static_catalog,

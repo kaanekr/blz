@@ -1,6 +1,7 @@
 import { cardItem } from "../data/augmentCatalog";
 import { CHAMPIONS } from "../data/championProfiles";
-import { CatalogItem, ITEMS, findItem } from "../data/itemCatalog";
+import { CatalogItem, ITEMS, findItem, canRecommendItem } from "../data/itemCatalog";
+import { aramShopRule, suggestsRemovedItem, conflicts } from "./shopRules";
 import {
   AugmentCatalogEntry,
   AugmentRecommendation,
@@ -11,7 +12,7 @@ import {
 import { BuildProfile } from "./buildProfile";
 import { OpggData } from "../data/opgg";
 import { alternativeItems } from "./items";
-import { activePlayer, championOf, listEnemies, playerItems } from "./threats";
+import { activePlayer, championOf, listEnemies, observedBuild, playerItems } from "./threats";
 
 /**
  * LLM koçu motorun yerine geçmez: adayları motor verir, model etki metinlerini okuyup
@@ -19,6 +20,7 @@ import { activePlayer, championOf, listEnemies, playerItems } from "./threats";
  * bir eşya önerilemez.
  */
 export interface CoachRequest {
+  mode: LiveGameSnapshot["gameMode"];
   prompt: string;
   cards: Map<string, AugmentRecommendation>;
   items: Map<string, ItemRecommendation>;
@@ -65,7 +67,8 @@ export function buildCoachRequest(
   abilities: AbilityBook = new Map()
 ): CoachRequest {
   const cards = new Map(rankedCards.map((rec, i) => [`K${i + 1}`, rec]));
-  const options = [...path, ...alternativeItems(snapshot, picked, threats, path, opgg)];
+  const options = [...path, ...alternativeItems(snapshot, picked, threats, path, opgg)]
+    .filter(rec=>canRecommendItem(rec.itemId,snapshot.gameMode));
   const items = new Map(options.map((rec, i) => [`E${i + 1}`, rec]));
   const mode =
     snapshot.gameMode === "arena" ? "Arena" : snapshot.gameMode === "aram_mayhem" ? "ARAM Şamata" : snapshot.rawGameMode || "LoL";
@@ -75,7 +78,9 @@ export function buildCoachRequest(
     .filter((p) => focusIds.length === 0 || focusIds.includes(p.riotId))
     .map((p) => {
       const champ = championOf(p);
-      const owned = playerItems(p).map((i) => i.nameTr);
+      const items=playerItems(p);
+      const owned = items.map((i) => i.nameTr);
+      const direction=observedBuild(items).label;
       const kit = abilities.get(champ.key);
       const details = kit
         ? [
@@ -83,7 +88,7 @@ export function buildCoachRequest(
             ...(kit.against.length > 0 ? [`    Riot ipucu (ona karşı): ${kit.against.join(" ")}`] : []),
           ].join("\n")
         : "";
-      const head = `- ${champ.name} | ${champ.role}, hasarı ${champ.deals}, ${champ.ranged ? "menzilli" : "yakın"}, özellikleri: ${champ.traits.join(", ") || "bilinmiyor"} | ${p.kills}/${p.deaths}/${p.assists}, seviye ${p.level} | eşyaları: ${owned.join(", ") || "yok"}`;
+      const head = `- ${champ.name} | ${direction ? "eşya dizilimi "+direction : "dizilim belirsiz, varsayılan "+champ.deals}, ${champ.ranged ? "menzilli" : "yakın"}, özellikleri: ${champ.traits.join(", ") || "bilinmiyor"} | ${p.kills}/${p.deaths}/${p.assists}, seviye ${p.level} | eşyaları: ${owned.join(", ") || "yok"}`;
       return details ? `${head}\n${details}` : head;
     });
   const enemyIds = new Set(listEnemies(snapshot));
@@ -127,6 +132,7 @@ export function buildCoachRequest(
   const prompt = `Sen League of Legends ${mode} koçusun. Oyuncu maçın ortasında; hızlı ve somut karar istiyor. Araç kullanma, dosya okuma, soru sorma.
 
 KURALLAR
+${aramShopRule(snapshot.gameMode)}
 - Yalnızca aşağıdaki verilere dayan. Bir eşyanın ya da eklentinin etkisini sadece yazan metinden aktar; metinde olmayan etki ekleme. "?" bilinmeyen sayıdır, sayı uydurma.
 - Seçimleri yalnızca K ve E kodlarıyla yap; açıklama metinlerinde kod değil ad kullan. Listede olmayan eşyanın adını anma.
 - Motor gerekçelerindeki yüzdeler tehdit puanıdır; oyun içi oranmış gibi yazma.
@@ -142,7 +148,7 @@ ${facts}
 Yalnızca şu biçimde JSON döndür, başka hiçbir şey yazma. "al" sıradaki en çok 3 alımdır${cards.size > 0 ? "" : '; kart olmadığı için "kart" null olsun'}:
 {"kart":{"kod":"K1","neden":"..."},"al":[{"kod":"E1","neden":"..."}],"oyna":"...","dikkat":"..."}`;
 
-  return { prompt, cards, items, facts };
+  return { prompt, cards, items, facts, mode:snapshot.gameMode };
 }
 
 const fold = (text: string) => text.toLocaleLowerCase("tr").replace(/[’`´]/g, "'");
@@ -184,6 +190,10 @@ export function parseCoachReply(raw: string, request: CoachRequest): CoachAdvice
 
   let dropped = 0;
   const clean = (value: unknown) => {
+    if (typeof value==="string" && suggestsRemovedItem(value,request.mode)) {
+      dropped++;
+      return "";
+    }
     const result = keepGrounded(value, request.facts);
     dropped += result.dropped;
     return result.text;
@@ -203,6 +213,11 @@ export function parseCoachReply(raw: string, request: CoachRequest): CoachAdvice
     const { code, why } = choice(entry);
     const rec = request.items.get(code);
     if (!rec || seen.has(code) || buys.length >= 3) continue;
+    const candidate=findItem(rec.itemId);
+    if (candidate && buys.some(b=>{const i=findItem(b.rec.itemId); return i && conflicts(i,candidate);})) {
+      dropped++;
+      continue;
+    }
     seen.add(code);
     buys.push({ rec, why: clean(why), agrees: engineTop.includes(rec) });
   }

@@ -1,6 +1,6 @@
 import React from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
-import { championOf } from "../engine/threats";
+import { championOf, observedBuild, playerItems } from "../engine/threats";
 import { LivePlayer, ThreatKey, ThreatProfile } from "../types/game";
 
 interface ThreatMeterProps {
@@ -19,8 +19,8 @@ const THREAT_BARS: { key: ThreatKey; label: string; color: string }[] = [
   { key: "mrStack", label: "Büyü Direnci", color: "bg-violet-500" },
   { key: "burst", label: "Anlık Hasar", color: "bg-rose-500" },
   { key: "hardCc", label: "Kitle Kontrol", color: "bg-sky-500" },
-  { key: "adDamage", label: "AD Hasar Payı", color: "bg-red-400" },
-  { key: "apDamage", label: "AP Hasar Payı", color: "bg-indigo-400" },
+  { key: "adDamage", label: "AD Tehdidi", color: "bg-red-400" },
+  { key: "apDamage", label: "AP Tehdidi", color: "bg-indigo-400" },
 ];
 
 export const ThreatMeter: React.FC<ThreatMeterProps> = ({
@@ -51,6 +51,7 @@ export const ThreatMeter: React.FC<ThreatMeterProps> = ({
           </span>
           {enemies.map((enemy) => {
             const focused = focusIds.includes(enemy.riotId);
+            const build = observedBuild(playerItems(enemy));
             return (
               <button
                 key={enemy.riotId}
@@ -64,6 +65,7 @@ export const ThreatMeter: React.FC<ThreatMeterProps> = ({
                 }`}
               >
                 {championOf(enemy).name}
+                {build.label && <span className="ml-1 font-semibold" title="Eşyalardan okunan dizilim">· {build.label}</span>}
               </button>
             );
           })}
