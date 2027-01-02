@@ -202,11 +202,9 @@ mod tests {
 
     #[test]
     fn replays_real_app_tauri_ipc_payloads_into_overlay() {
-        let ipc_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Test/samata-v3/ocr-test/captured_tauri_ipc.json");
-        let raw = std::fs::read_to_string(&ipc_path)
-            .expect("captured_tauri_ipc.json okunamadı (önce node ui-test/run_app_tauri_test.cjs çalıştırın)");
+        let raw = include_str!("../tests/fixtures/overlay_abilities.json");
         let payloads: Vec<SetOverlayAbilitiesPayload> =
-            serde_json::from_str(&raw).expect("Tauri IPC JSON deserializasyonu başarısız");
+            serde_json::from_str(raw).expect("Tauri IPC JSON deserializasyonu başarısız");
 
         assert!(
             payloads.iter().any(|p| p.champion_key == "zed" && p.abilities.len() == 4),

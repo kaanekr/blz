@@ -1,4 +1,6 @@
 use super::build_profile::{build_profile, resolve_stats, BuildProfile};
+use super::build_styles::BuildStyle;
+use super::item_mechanics::{crit_grant, effective_stats, has_rule, item_profile, rule_adjustment};
 use super::learning::learned_item_effect;
 use super::threats::{champion_of, is_enemy, list_enemies, player_items};
 use crate::data::augments::augment_profile;
@@ -10,8 +12,67 @@ use crate::types::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Default)]
+pub struct PurchaseSignals {
+    pub hp: f64,
+    pub speed: f64,
+    pub cast: usize,
+    pub vamp: bool,
+    pub hp_cards: bool,
+    pub heal_cards: bool,
+    pub attack_cards: bool,
+    pub speed_conversion: bool,
+    pub conversion: bool,
+    pub healing_damage: bool,
+    pub hp_growth: bool,
+    pub durability: f64,
+    pub crit: f64,
+}
+
+pub fn purchase_signals(build: &BuildProfile, picked: &[AugmentCatalogEntry]) -> PurchaseSignals {
+    use StatKey::*;
+    let gear: Vec<Item> = build.owned.iter().copied().filter(|i| is_finished(i)).collect();
+    let hp = stat_sum(&gear, Hp);
+    let profiles: Vec<_> = picked.iter().map(|a| item_profile(a, GameMode::AramMayhem)).collect();
+    let has = |api: &str| {
+        picked
+            .iter()
+            .any(|a| a.api_name.strip_prefix("ARAM_").unwrap_or(&a.api_name) == api)
+    };
+    PurchaseSignals {
+        hp,
+        speed: stat_sum(&gear, As),
+        cast: gear
+            .iter()
+            .filter(|i| i.stats.val(Haste) != 0.0 && i.stats.val(As) == 0.0 && !i.has_passive("on_hit"))
+            .count(),
+        vamp: gear
+            .iter()
+            .any(|i| i.stats.val(Lifesteal) != 0.0 || i.stats.val(Omnivamp) != 0.0 || i.base_id == 4633),
+        hp_cards: !picked.iter().any(|a| a.id == 3063) && (has("LichBrain") || has("PressureCooker")),
+        heal_cards: has("SustainingStrike")
+            || profiles
+                .iter()
+                .any(|p| p.needs.contains(&"self_heal") || p.effects.contains(&"sustain")),
+        attack_cards: profiles
+            .iter()
+            .any(|p| p.needs.contains(&"attacks") && (p.wants.contains(&"as") || p.wants.contains(&"on_hit"))),
+        speed_conversion: has("BigShot"),
+        conversion: has("LichBrain"),
+        healing_damage: has("CircleofDeath"),
+        hp_growth: has("TankEngine"),
+        durability: if gear.iter().filter(|i| i.stats.val(Hp) != 0.0).count() >= 2 {
+            ((hp - 600.0) / 900.0).clamp(0.0, 1.0)
+        } else {
+            0.0
+        },
+        crit: stat_sum(&gear, Crit),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ItemContext<'a> {
+    pub signals: Option<PurchaseSignals>,
     pub snapshot: &'a LiveGameSnapshot,
     pub threats: &'a ThreatProfile,
     pub build: BuildProfile,
@@ -95,6 +156,7 @@ pub fn create_item_context<'a>(
         .filter(|a| a.deals == Deals::Ad || a.role == ChampRole::Marksman)
         .count();
     ItemContext {
+        signals: (snapshot.game_mode == GameMode::AramMayhem).then(|| purchase_signals(&build, picked)),
         snapshot,
         threats,
         picked: picked.to_vec(),
@@ -141,9 +203,11 @@ fn stat_sum<'a>(items: impl IntoIterator<Item = &'a Item>, key: StatKey) -> f64 
 }
 
 /// Eşyanın niteliklerinin bu build'e uyumu (0-1). Kritik %100'ü aşan kısım boşa sayılır.
-fn stat_fit(item: &CatalogItem, build: &BuildProfile, inventory: &[Item]) -> StatFit {
+fn stat_fit(item: &CatalogItem, ctx: &ItemContext) -> StatFit {
+    let build = &ctx.build;
+    let inventory = &ctx.inventory;
     let weights: &StatMap = &build.weights;
-    let held_crit = stat_sum(inventory, StatKey::Crit);
+    let held_crit = crit_grant(ctx) + stat_sum(inventory.iter().filter(|i| ctx.signals.is_none() || is_finished(i)), StatKey::Crit);
     let mut total = 0.0;
     let mut useful = 0.0;
     let armor = stat_sum(inventory, StatKey::Armor);
@@ -157,7 +221,7 @@ fn stat_fit(item: &CatalogItem, build: &BuildProfile, inventory: &[Item]) -> Sta
         _ => 1.0,
     };
     let mut parts: Vec<(StatKey, f64)> = Vec::new();
-    for (key, amount) in resolve_stats(&item.stats, weights) {
+    for (key, amount) in resolve_stats(&effective_stats(item, ctx), weights) {
         let gold = amount * key.gold();
         let usable = if key == StatKey::Crit {
             amount.min(f64::max(0.0, 100.0 - held_crit)) * StatKey::Crit.gold()
@@ -386,6 +450,31 @@ fn synergy(item: &CatalogItem, ctx: &ItemContext) -> Synergy {
     use StatKey::{Ad, Ap, Mana};
     let mut value = 0.0;
     let mut by: Vec<String> = Vec::new();
+    let mut penalty = 0.0;
+    let mut top_impact = 0.0;
+    let mut explanation = String::new();
+    if let Some(signals) = &ctx.signals {
+        let s = &item.stats;
+        if signals.hp_cards && s.val(StatKey::Hp) != 0.0 && ctx.build.weights[StatKey::Hp] >= 0.3 {
+            value += (s.val(StatKey::Hp) / 50.0).min(12.0);
+            by.push(
+                if signals.conversion {
+                    "Zombeyin için ilave can"
+                } else {
+                    "Canla güçlenen eklenti"
+                }
+                .into(),
+            );
+        }
+        if signals.heal_cards && item.has_passive("heal_amp") {
+            value += if signals.vamp { 13.0 } else { 8.0 };
+            by.push("Eklentiden gelen iyileştirmeyi artırır".into());
+        }
+        if signals.healing_damage && (s.val(StatKey::Omnivamp) != 0.0 || s.val(StatKey::Lifesteal) != 0.0 || item.base_id == 4633) {
+            value += 10.0;
+            by.push("İyileşmeyi hasara dönüştürür".into());
+        }
+    }
     let weights = &ctx.build.weights;
     let parts = resolve_stats(&item.stats, weights);
     let total_gold = parts.iter().fold(0.0, |sum, (key, amount)| sum + amount * key.gold());
@@ -405,6 +494,23 @@ fn synergy(item: &CatalogItem, ctx: &ItemContext) -> Synergy {
             );
             continue;
         }
+        if ctx.signals.as_ref().is_some_and(|a| a.speed_conversion)
+            && entry.api_name.strip_prefix("ARAM_").unwrap_or(&entry.api_name) == "BigShot"
+        {
+            continue;
+        }
+        if let Some((impact, reason)) = rule_adjustment(entry, item, ctx) {
+            if impact > 0.0 {
+                value += impact;
+            } else {
+                penalty += impact;
+            }
+            if impact.abs() > top_impact {
+                top_impact = impact.abs();
+                explanation = reason;
+            }
+            continue;
+        }
         let profile = augment_profile(entry);
         if profile.item_ids.contains(&item.base_id) {
             value += 20.0;
@@ -414,6 +520,11 @@ fn synergy(item: &CatalogItem, ctx: &ItemContext) -> Synergy {
         let hits = profile
             .wants
             .iter()
+            .filter(|&&want| {
+                !ctx.signals.as_ref().is_some_and(|signals| {
+                    (want == "crit" && signals.crit >= 100.0) || (want == "as" && !profile.needs.contains(&"attacks"))
+                })
+            })
             .filter(|&&want| match want {
                 "adaptive" => useful(Ad) || useful(Ap),
                 "on_hit" | "dot" | "stasis" | "spellblade" => item.has_passive(want),
@@ -425,14 +536,17 @@ fn synergy(item: &CatalogItem, ctx: &ItemContext) -> Synergy {
             by.push(entry.name_tr.clone());
         }
     }
-    let reasons = if by.is_empty() {
+    let mut reasons = if by.is_empty() {
         vec![]
     } else {
         let list: Vec<String> = unique(by).into_iter().take(2).collect();
         vec![format!("Eklenti sinerjisi: {}", list.join(" + "))]
     };
+    if !explanation.is_empty() {
+        reasons.insert(0, explanation);
+    }
     Synergy {
-        value: f64::min(24.0, value),
+        value: f64::min(30.0, value) + penalty.max(-32.0),
         reasons,
     }
 }
@@ -572,6 +686,15 @@ fn heartsteel_fit(ctx: &ItemContext, stat_score: f64) -> HeartsteelFit {
     }
 }
 
+fn crit_route(ctx: &ItemContext) -> bool {
+    let style = ctx.snapshot.build_style.unwrap_or_default();
+    let w = &ctx.build.weights;
+    ctx.snapshot.game_mode == GameMode::AramMayhem
+        && !ctx.build.full_w
+        && (style == BuildStyle::Crit
+            || (style == BuildStyle::Auto && w[StatKey::Ad] > w[StatKey::Ap] && w[StatKey::Ad] >= 0.7 && w[StatKey::Crit] >= 0.7))
+}
+
 fn mayhem_fit(item: &CatalogItem, ctx: &ItemContext, reasons: &mut Vec<String>) -> f64 {
     use StatKey::*;
     let (champ, weights) = (&ctx.build.champ, &ctx.build.weights);
@@ -581,6 +704,44 @@ fn mayhem_fit(item: &CatalogItem, ctx: &ItemContext, reasons: &mut Vec<String>) 
         value
     };
     let held: Vec<Item> = ctx.inventory.iter().copied().filter(|i| is_finished(i)).collect();
+    if item.base_id == 3031 && held.is_empty() && !crit_route(ctx) && !ctx.picked.iter().any(|a| a.id == 1336) {
+        return bonus(-22.0, "İlk alımda yüksek maliyetli. Önce temel hasarını oluştur.".into());
+    }
+    if crit_route(ctx) {
+        let crit = stat_sum(&held, Crit);
+        if item.base_id == 6676 && held.is_empty() {
+            let saving = find_item(3031).map_or(0.0, |edge| {
+                remaining_cost(edge, &ctx.build.owned) - remaining_cost(item, &ctx.build.owned)
+            });
+            return bonus(
+                23.0 + (saving / 100.0).clamp(-10.0, 8.0) - 8.0 * pressure(ctx.threats.scores.armor_stack, 30.0, 70.0),
+                format!(
+                    "İlk eşya: infaz pasifi son vuruşları kolaylaştırır{}",
+                    if saving > 0.0 {
+                        format!(". Ebedi Kılıç'tan {} altın önce tamamlanır", num(saving))
+                    } else {
+                        String::new()
+                    }
+                ),
+            );
+        }
+        if item.base_id == 3031 {
+            if held.is_empty() {
+                return bonus(-22.0, "Pahalı açılış. Önce kritik şansı veren bir ana eşya tamamla.".into());
+            }
+            if held.len() <= 2 {
+                return bonus(
+                    11.0 + (crit / 4.0).min(8.0),
+                    format!(
+                        "Kritik hasarı için {}. ana eşya. Tamamlanan eşyalardan gelen kritik şansı %{} → %{}.",
+                        held.len() + 1,
+                        num(crit),
+                        num((crit + item.stats.val(Crit)).min(100.0))
+                    ),
+                );
+            }
+        }
+    }
     match item.base_id {
         2501 | 4633 => {
             let ad = item.base_id == 2501;
@@ -589,14 +750,14 @@ fn mayhem_fit(item: &CatalogItem, ctx: &ItemContext, reasons: &mut Vec<String>) 
                 return 0.0;
             }
             let hp = stat_sum(&held, Hp);
-            if hp < 700.0 && !(hp >= 350.0 && has("hp_stacker")) {
+            if hp == 0.0 {
                 return 0.0;
             }
             let gain = (hp + item.stats.val(Hp)) * if ad { 0.025 } else { 0.02 };
-            let ramp = if !ad && has("dot") && !champ.ranged { 8.0 } else { 0.0 };
+            let ramp = if !ad && has("dot") { 8.0 } else { 0.0 };
             let key = if ad { Ad } else { Ap };
             return bonus(
-                f64::min(25.0, gain * key.gold() / 55.0) + ramp,
+                (f64::min(25.0, gain * key.gold() / 55.0) + ramp) * (hp / 700.0).min(1.0),
                 format!(
                     "Eşyalardan {} ilave {} (can dönüşümü)",
                     num(round(gain)),
@@ -666,10 +827,169 @@ fn mayhem_fit(item: &CatalogItem, ctx: &ItemContext, reasons: &mut Vec<String>) 
     0.0
 }
 
+fn observed_fit(item: &CatalogItem, ctx: &ItemContext, reasons: &mut Vec<String>) -> f64 {
+    use StatKey::*;
+    let Some(a) = &ctx.signals else {
+        return 0.0;
+    };
+    let s = &item.stats;
+    let w = &ctx.build.weights;
+    let durability = if ctx.snapshot.build_style.unwrap_or_default() == BuildStyle::Auto {
+        a.durability
+    } else {
+        0.0
+    };
+    let mut change = 0.0;
+    let mut add = |points: f64, why: &str| {
+        change += points;
+        if !why.is_empty() {
+            reasons.push(why.into());
+        }
+    };
+    if durability != 0.0 {
+        if s.val(Hp) != 0.0 || s.val(Armor) != 0.0 || s.val(Mr) != 0.0 {
+            add(
+                durability * (s.val(Hp) / 80.0 + if s.val(Armor) != 0.0 || s.val(Mr) != 0.0 { 5.0 } else { 0.0 }).min(13.0),
+                "Can ağırlıklı envanteri dayanıklılıkla tamamlar",
+            );
+        } else if s.val(MagicPenPct) != 0.0 || s.val(ArmorPen) != 0.0 || s.val(MagicPen) != 0.0 || s.val(Lethality) != 0.0 {
+            add(-24.0 * durability, "Saf delme, can ağırlıklı dizilime dayanıklılık katmıyor");
+        } else if s.val(Ap) != 0.0 || s.val(Ad) != 0.0 {
+            // This adjustment intentionally has no separate user-facing reason.
+            add(-12.0 * durability, "");
+        }
+    }
+    if a.vamp && item.has_passive("lifeline") && s.val(Mr) == 0.0 && w[Ad] >= 0.7 && a.crit + crit_grant(ctx) >= 100.0 {
+        add(
+            4.0 * pressure(ctx.threats.scores.burst, 35.0, 75.0),
+            "Kritik şansı dolduktan sonra kalkan, can çalmak için zaman kazandırır",
+        );
+    }
+    if a.vamp && item.has_passive("stasis") && w[Ap] >= 0.7 && ctx.build.champ.has("dot") {
+        add(6.0, "Sürekli hasar diziliminde yoğun saldırıyı duraklamayla atlatabilirsin");
+    }
+    if a.hp != 0.0
+        && [4633, 2501].contains(&item.base_id)
+        && w[if item.base_id == 4633 { Ap } else { Ad }] >= 0.7
+        && !ctx.picked.iter().any(|p| p.id == 3063)
+    {
+        add((a.hp / 70.0).min(13.0), "Mevcut ilave canı hasara çevirir");
+    }
+    if a.vamp && item.has_passive("heal_amp") && w[Hp] >= 0.4 {
+        add(9.0, "Mevcut sömürünün iyileştirmesini artırır");
+    }
+    if a.speed != 0.0 && w[As] >= 0.3 && durability < 1.0 && (s.val(As) != 0.0 || item.has_passive("on_hit")) {
+        add(
+            (1.0 - durability) * (a.speed / 4.0).min(14.0),
+            "Aldığın saldırı hızını isabet odaklı kullanır",
+        );
+    }
+    if a.cast >= 2 && a.speed == 0.0 && !a.speed_conversion && (s.val(As) != 0.0 || item.has_passive("on_hit")) {
+        add(
+            if a.attack_cards { -10.0 } else { -16.0 },
+            "Mevcut eşyaların yetenek kullanımına odaklı",
+        );
+    }
+    if a.crit >= 100.0 && s.val(Crit) != 0.0 && item.base_id != 3031 && !(a.speed_conversion && s.val(As) != 0.0) {
+        reasons.push("Tam yükte kritik şansı dolduğu için fazlasına puan verilmedi".into());
+    }
+    let skipped = ctx.snapshot.skipped_buys.get(&item.base_id).copied().unwrap_or(0);
+    if skipped > 0 && !ctx.snapshot.plan.as_ref().is_some_and(|p| p.locked.contains(&item.base_id)) {
+        let paid = 1.0 - remaining_cost(item, &ctx.build.owned) / item.cost.max(1.0);
+        change += -(skipped as f64 * 11.0).min(26.0) * (1.0 - paid.max(0.0));
+        reasons.push("Daha önce başka ana eşya seçtin, önceliği düşürüldü".into());
+    }
+    change.clamp(-45.0, 24.0)
+}
+
+// Ranking weights use completed purchases, including prior projected path steps.
+fn conversion_fit(item: &CatalogItem, ctx: &ItemContext, reasons: &mut Vec<String>) -> f64 {
+    use StatKey::*;
+    let Some(a) = &ctx.signals else {
+        return 0.0;
+    };
+    if !a.speed_conversion && !a.hp_growth {
+        return 0.0;
+    }
+    let gear: Vec<Item> = ctx.inventory.iter().copied().filter(|i| is_finished(i)).collect();
+    let s = &item.stats;
+    let w = &ctx.build.weights;
+    let mut bonus = 0.0;
+    if a.speed_conversion && s.val(As) != 0.0 && !ctx.build.full_w && w[Ad] >= w[Ap] && w[Ad] >= 0.5 {
+        let crit = (crit_grant(ctx) + stat_sum(&gear, Crit)).min(100.0);
+        let chance = crit / 100.0;
+        let ad = stat_sum(&gear, Ad);
+        let leverage = 0.15 + 0.89 * chance * chance * (ad / 210.0).min(1.0);
+        bonus += s.val(As) * leverage;
+        if s.val(Ad) != 0.0 {
+            bonus += chance * chance * (s.val(As) / 45.0).min(1.0) * ((210.0 - ad).max(0.0) / 65.0).min(1.0) * (s.val(Ad) / 4.0).min(12.0);
+        }
+        if item.has_passive("spellblade") {
+            bonus *= 0.74;
+        }
+        reasons.push(format!(
+            "İtibarlı, %{} saldırı hızını kritik hasarına çevirir. {}",
+            num(s.val(As)),
+            if crit >= 100.0 {
+                "Kritik şansı tam yükte dolsa da dönüşüm sürer."
+            } else {
+                "Kritik şansın yükseldikçe dönüşüm daha değerli."
+            }
+        ));
+    }
+    if a.hp_growth && s.val(Hp) != 0.0 && !ctx.picked.iter().any(|p| p.id == 3063) && (w[Hp] >= 0.45 || a.hp >= 600.0) {
+        let hp = stat_sum(&gear, Hp);
+        let rift = gear.iter().any(|i| i.base_id == 4633);
+        let mail = gear.iter().any(|i| i.base_id == 2501);
+        let regen = item.base_id == 3083;
+        let pool = (hp + s.val(Hp))
+            * if regen || gear.iter().any(|i| i.base_id == 3083) {
+                1.12
+            } else {
+                1.0
+            };
+        let converts_ap = item.base_id == 4633 && w[Ap] >= 0.7;
+        let converts_ad = item.base_id == 2501 && w[Ad] >= 0.7;
+        bonus += (s.val(Hp) / 55.0).min(18.0);
+        if regen {
+            bonus += 18.0 * pressure(pool, 1400.0, 2000.0);
+            reasons.push(format!(
+                "Lokomotif yüklerini korumak için can ve çatışma dışında yenilenme. {}",
+                if pool >= 2000.0 {
+                    "Eşya canı 2000 eşiğini karşılıyor."
+                } else {
+                    "Yenilenme için 2000 ilave can gerekli."
+                }
+            ));
+        } else if converts_ap || converts_ad {
+            bonus += 10.0 * pressure(hp, 0.0, 1000.0);
+            reasons.push(format!(
+                "Lokomotif ile biriken ilave can {} dönüşür.",
+                if converts_ap { "yetenek gücüne" } else { "saldırı gücüne" }
+            ));
+        } else {
+            reasons.push("Lokomotif yüklerini korumak için ek can.".into());
+        }
+        if rift || mail {
+            let points = round(s.val(Hp) * if rift { 0.02 } else { 0.025 });
+            bonus += (points / 2.0).min(12.0);
+            reasons.push(format!(
+                "Eşyanın kendi canı {} sağlar.",
+                if rift {
+                    format!("Vadiyaran ile +{} AP", num(points))
+                } else {
+                    format!("Kanzırh ile +{} AD", num(points))
+                }
+            ));
+        }
+    }
+    bonus
+}
+
 pub fn score_item(item: Item, ctx: &ItemContext) -> ItemScore {
     use StatKey::*;
     let build = &ctx.build;
-    let StatFit { fit, purity, top } = stat_fit(item, build, &ctx.inventory);
+    let StatFit { fit, purity, top } = stat_fit(item, ctx);
     let hits = counter_hits(item, ctx);
     let aug = synergy(item, ctx);
     let mut reasons: Vec<String> = Vec::new();
@@ -751,9 +1071,13 @@ pub fn score_item(item: Item, ctx: &ItemContext) -> ItemScore {
         build_bonus += f64::min(9.0, build.totals[Ap] / 30.0);
         reasons.push(format!("Elindeki {} yetenek gücünü %30 büyütür", num(round(build.totals[Ap]))));
     }
-    if item.base_id == 3031 && build.totals[Crit] >= 25.0 {
-        build_bonus += f64::min(8.0, build.totals[Crit] / 8.0);
-        reasons.push(format!("Mevcut %{} kritik şansını güçlendirir", num(build.totals[Crit])));
+    if item.base_id == 3031 && build.totals[Crit] + crit_grant(ctx) >= 25.0 && !(crit_route(ctx) && legendaries <= 2) {
+        let current_crit = (build.totals[Crit] + crit_grant(ctx)).min(100.0);
+        build_bonus += (current_crit / 8.0).min(8.0);
+        reasons.push(format!(
+            "Eklentiler dahil yaklaşık %{} kritik şansını güçlendirir",
+            num(round(current_crit))
+        ));
     }
     // Yüzde delme ilk eşya olarak zayıf, ilerleyen eşyalarda güçlüdür.
     if item.stats.val(ArmorPen) != 0.0 || item.stats.val(MagicPenPct) != 0.0 {
@@ -797,19 +1121,29 @@ pub fn score_item(item: Item, ctx: &ItemContext) -> ItemScore {
     } else {
         reasons.splice(0..0, aug.reasons.into_iter().chain(counter_reasons));
     }
+    let mut adjustment = Vec::new();
+    build_bonus += observed_fit(item, ctx, &mut adjustment);
+    let mut conversions = Vec::new();
+    let conversion = conversion_fit(item, ctx, &mut conversions);
+    reasons.splice(0..0, conversions.into_iter().chain(adjustment));
     let real = popularity(item, ctx);
     reasons.extend(real.reason);
     let learned = learned_item_effect(ctx.snapshot.learned.as_ref(), mode, &build.champ, item.base_id);
     reasons.extend(learned.reason);
-    if !top.is_empty() {
+    if !top.is_empty()
+        && !ctx
+            .signals
+            .as_ref()
+            .is_some_and(|a| a.durability != 0.0 && item.stats.val(Hp) == 0.0 && item.stats.val(Armor) == 0.0 && item.stats.val(Mr) == 0.0)
+    {
         let list = unique(top.iter().map(|k| stat_name(*k)));
         reasons.push(format!("{} build'ine uygun: {}", build.direction, list.join(" + ")));
     }
 
     ItemScore {
-        score: 8.0 + fit * 52.0 + passive + counter + aug.value + build_bonus + real.value + learned.value,
+        score: 8.0 + fit * 52.0 + passive + counter + aug.value + conversion + build_bonus + real.value + learned.value,
         counter,
-        synergy: aug.value,
+        synergy: aug.value + conversion,
         defensive,
         reasons,
     }
@@ -915,7 +1249,7 @@ fn is_usable(item: Item, ctx: &ItemContext) -> bool {
     if ctx.build.full_w && item.kind != ItemKind::Boots {
         // W için hem azami can hem ilave AD. Sterak pasiften AD, Çelikyürek yüklerden can sağlar.
         if item.base_id == 3084 {
-            let fit = heartsteel_fit(ctx, 8.0 + stat_fit(item, &ctx.build, &ctx.inventory).fit * 52.0);
+            let fit = heartsteel_fit(ctx, 8.0 + stat_fit(item, ctx).fit * 52.0);
             return fit.value > 0.0 && fit.close > 0;
         }
         if item.stats.val(StatKey::Hp) == 0.0 || (item.stats.val(StatKey::Ad) == 0.0 && item.base_id != 3053) {
@@ -929,14 +1263,33 @@ fn is_usable(item: Item, ctx: &ItemContext) -> bool {
     if manaflow && ctx.build.owned.iter().any(|i| i.base_id == 3040) {
         return false;
     }
-    if manaflow && !ctx.build.champ.uses_mana {
+    if manaflow && !ctx.build.champ.uses_mana && !ctx.picked.iter().any(|a| a.id == 3059 && has_rule(a, ctx.snapshot.game_mode)) {
         return false;
     }
     if item.kind == ItemKind::Boots {
         return true;
     }
-    let linked = ctx.picked.iter().any(|p| augment_profile(p).item_ids.contains(&item.base_id));
-    linked || stat_fit(item, &ctx.build, &[]).purity >= 0.5
+    if ctx.signals.as_ref().is_some_and(|a| a.speed_conversion)
+        && item.stats.val(StatKey::As) != 0.0
+        && item.stats.val(StatKey::Crit) != 0.0
+        && crit_route(ctx)
+    {
+        return true;
+    }
+    let linked = ctx
+        .picked
+        .iter()
+        .any(|p| item_profile(p, ctx.snapshot.game_mode).item_ids.contains(&item.base_id));
+    linked
+        || stat_fit(
+            item,
+            &ItemContext {
+                inventory: vec![],
+                ..ctx.clone()
+            },
+        )
+        .purity
+            >= 0.5
 }
 
 /// Eldeki bileşenlerin değerini düşerek tamamlama maliyetini hesaplar.
@@ -1256,15 +1609,29 @@ fn score_boots(item: Item, ctx: &ItemContext) -> ItemScore {
         ),
         _ => (0.0, "Hareket hızı".to_string()),
     };
+    let boot_window = if ctx.signals.is_some() {
+        6.0 * (1.0 - pressure(ctx.build.legendary_count as f64, 2.0, 5.0))
+    } else {
+        6.0
+    };
+    let aug = if ctx.signals.is_some() {
+        synergy(item, ctx)
+    } else {
+        Synergy {
+            value: 0.0,
+            reasons: vec![],
+        }
+    };
     let real = popularity(item, ctx);
     let defensive = item.base_id == 3047 || item.base_id == 3111;
     let mut reasons = vec![reason];
+    reasons.extend(aug.reasons);
     reasons.extend(real.reason);
     ItemScore {
         // İlk büyük eşyadan sonra çizme önceliği artar.
-        score: 44.0 + value + (if finished_count(&ctx.inventory) >= 1 { 6.0 } else { 0.0 }) + real.value,
+        score: 44.0 + value + aug.value * 0.5 + (if finished_count(&ctx.inventory) >= 1 { boot_window } else { 0.0 }) + real.value,
         counter: if defensive { value * 0.6 } else { 0.0 },
-        synergy: 0.0,
+        synergy: aug.value * 0.5,
         defensive,
         reasons,
     }

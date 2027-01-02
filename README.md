@@ -19,7 +19,11 @@ League of Legends **Arena** ve **ARAM Şamata (Mayhem)** odaklı, statik kopyala
   - Build'i sen seçebilirsin: Otomatik, Kritik, İsabet, Zırh deşme, AP, Dövüşçü, Tank, Destek. Eşya, eklenti ve AI koç seçime uyar; seçim şampiyon başına hatırlanır.
   - Puanlar kural tabanlıdır. ARAM ve Şamata'da OP.GG'nin açık MCP verisi puana katılır (12 saat önbellek); Arena için açık veri yoktur. OP.GG en iyi iki eklenti kademesini listelemediğinden, tanıdığı hâlde listelemediği eklenti gözde sayılır.
   - Riot kuralı gereği eklenti ve Arena eşyası için kazanma oranı gösterilmez.
+  - Şamata'da 241 eklentinin eşya etkisi ayrı tanımlanır. Dönüşümler, kritik sınırı ve tamamlanan eşyalar sıradaki alımı etkiler. Doğrudan etkisi olmayan veya belirsiz kartlar ek puan vermez.
+  - Önerilen ana eşya yerine başka bir ana eşya bitirdiğinde önerinin önceliği düşebilir. Kilitlediğin seçimler korunur. Son plan değişikliğini geri alabilirsin.
 - **AI Koç (isteğe bağlı: AGY / Gemini / OpenAI / Yerel Ollama):**
+  - **Augment** ekrandaki üç veya dört farklı kartı karşılaştırır. Eksik taramada kartları elle düzeltebilirsin. **Eşya** mevcut envanterini ve sonraki alımları değerlendirir.
+  - Rakip verisi yokken de koça sorabilirsin. Uygulama günlük istek sayısını gösterir. Seçtiğin sağlayıcının kota ve ücretleri geçerlidir.
   - Motorun adaylarını eşya ve eklenti etki metinleriyle birlikte okur; kart, sıradaki alımlar ve bu rakiplere karşı oynanış önerir, motordan ayrıldığı yeri işaretler.
   - Rakiplerin ve senin yetenek metinlerini, Riot'un şampiyon ipuçlarını da okur; dövüş planını yetenek adlarıyla verir.
   - Yalnızca listedeki adaylardan seçebilir; maçta olmayan eşya ya da şampiyondan söz eden cümleler atılır.
@@ -76,6 +80,8 @@ Yeni çıkan şampiyonlar genel rol bilgisiyle çalışır; ayrıntılı profil 
 
 ```powershell
 cargo test -p blz-core -p blz-ui -p blz-tools
+# Windows PowerShell ile önce sentetik OCR test görsellerini üret
+./scripts/render-ocr-fixtures.ps1
 cargo test -p blz-client
 cargo tauri build
 ```

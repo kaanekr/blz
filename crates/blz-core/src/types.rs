@@ -130,6 +130,8 @@ pub struct LiveGameSnapshot {
     pub stale_since: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<ItemPlan>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub skipped_buys: std::collections::BTreeMap<i64, u32>,
     #[serde(default)]
     pub map_id: Option<i64>,
     /// Oyundan gelmez; oyuncunun seçimi motora anlık görüntüyle taşınır.

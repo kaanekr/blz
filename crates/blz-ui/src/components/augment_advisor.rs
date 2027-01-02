@@ -73,6 +73,7 @@ fn collapse_spaces(text: &str) -> String {
 #[component]
 pub fn AugmentAdvisor(
     #[prop(into)] card_count: Signal<usize>,
+    on_resize_offer: Callback<usize>,
     #[prop(optional, into)] bound_slots: Signal<BoundSlotMap>,
     #[prop(optional)] on_select_bound_slot: Option<Callback<(i64, i64, Option<AbilitySlot>)>>,
     #[prop(into)] catalog: Signal<Vec<AugmentCatalogEntry>>,
@@ -446,6 +447,12 @@ pub fn AugmentAdvisor(
                 }
             }}
 
+            <div class="mb-2 flex justify-end">
+                <button type="button" class="text-xs text-zinc-400 hover:text-amber-300"
+                    on:click=move |_| { active_slot.set(None); on_resize_offer.run(if card_count.get_untracked() == 4 { 3 } else { 4 }); }>
+                    {move || if card_count.get() == 4 { "3 karta dön" } else { "4. kartı ekle" }}
+                </button>
+            </div>
             <div class=move || if card_count.get() == 4 { "mb-4 grid gap-2 grid-cols-2" } else { "mb-4 grid gap-2 grid-cols-3" }>
                 <KeyedFor each=move || 0..card_count.get() key=|slot| *slot children=card_slot />
             </div>
@@ -502,7 +509,7 @@ pub fn AugmentAdvisor(
                 } else {
                     view! {
                         <p class="text-xs text-zinc-500">
-                            "Ekrandaki 3 eklentiyi tarat veya yukarıdaki slotlardan seç; motor şampiyon + mevcut eklenti + lobi tehditlerine göre en iyi seçimi sıralasın."
+                            "Ekrandaki 3 veya 4 eklentinin tamamını tarat veya yukarıdaki slotlardan seç; motor şampiyon + mevcut eklenti + lobi tehditlerine göre en iyi seçimi sıralasın."
                         </p>
                     }
                         .into_any()

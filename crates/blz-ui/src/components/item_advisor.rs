@@ -7,7 +7,7 @@ use blz_core::engine::build_profile::BuildProfile;
 use blz_core::engine::build_styles::BuildStyle;
 use blz_core::engine::items::{is_finished, OptionalBuys};
 use blz_core::js::{num, round};
-use blz_core::types::{ItemRecommendation, RecommendationPriority};
+use blz_core::types::{ItemPlan as Plan, ItemRecommendation, RecommendationPriority};
 use leptos::prelude::*;
 
 fn priority(priority: RecommendationPriority) -> (&'static str, &'static str) {
@@ -36,6 +36,10 @@ fn free_slots(build: &BuildProfile) -> usize {
     6_usize.saturating_sub(build.owned.iter().filter(|i| is_finished(i) || i.kind == ItemKind::Boots).count())
 }
 
+fn undo_matches(saved: &(String, Plan, Plan), context: &str, current: &Plan) -> bool {
+    saved.0 == context && saved.2 == *current
+}
+
 /// `on_buy` yalnızca simülasyonda `Some` olur.
 #[component]
 pub fn ItemAdvisor(
@@ -53,6 +57,53 @@ pub fn ItemAdvisor(
     on_export_to_lcu: Callback<()>,
     #[prop(optional, into)] on_buy: Signal<Option<Callback<i64>>>,
 ) -> impl IntoView {
+    let undo = RwSignal::new(None::<(String, Plan, Plan)>);
+    let context = Memo::new(move |_| {
+        planning.snapshot.with(|s| {
+            build_profile.with(|b| {
+                serde_json::json!([
+                    s.active_champion,
+                    s.game_mode,
+                    s.build_style,
+                    b.owned.iter().map(|i| i.id).collect::<Vec<_>>()
+                ])
+                .to_string()
+            })
+        })
+    });
+    let previous_time = StoredValue::new(planning.snapshot.get_untracked().game_time);
+    Effect::new(move |_| {
+        context.track();
+        undo.set(None);
+    });
+    Effect::new(move |_| {
+        let time = planning.snapshot.with(|s| s.game_time);
+        if time < previous_time.get_value() {
+            undo.set(None);
+        }
+        previous_time.set_value(time);
+    });
+    let original_change = planning.change;
+    let change = Callback::new(move |next: Plan| {
+        let current = planning.snapshot.with_untracked(|s| s.plan.clone().unwrap_or_default());
+        if next == current {
+            return;
+        }
+        undo.set(Some((context.get_untracked(), current, next.clone())));
+        original_change.run(next);
+    });
+    let on_undo = Signal::derive(move || {
+        let saved = undo.get()?;
+        let before = saved.1.clone();
+        let current = planning.snapshot.with(|s| s.plan.clone().unwrap_or_default());
+        undo_matches(&saved, &context.get(), &current).then(|| {
+            Callback::new(move |()| {
+                original_change.run(before.clone());
+                undo.set(None);
+            })
+        })
+    });
+    let planning = PlanProps { change, ..planning };
     let free = Memo::new(move |_| build_profile.with(free_slots));
     let players = Memo::new(move |_| has_players.get());
     let has_items = Memo::new(move |_| items.with(|i| !i.is_empty()));
@@ -123,6 +174,7 @@ pub fn ItemAdvisor(
                         build_profile=planning.build
                         change=planning.change
                         options=planning.options
+                        preceding=Signal::derive(move || items.with(|list| list.iter().take_while(|i| i.item_id != item_id).map(|i| i.item_id).collect::<Vec<_>>()))
                         id=item_id
                     />
                     {move || {
@@ -205,6 +257,7 @@ pub fn ItemAdvisor(
                     .then(|| {
                         view! {
                             <PlanBar
+                                on_undo=on_undo
                                 snapshot=planning.snapshot
                                 build_profile=planning.build
                                 change=planning.change
@@ -315,5 +368,22 @@ pub fn ItemAdvisor(
                     })
             }}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn undo_requires_unchanged_context_and_plan() {
+        let before = Plan::default();
+        let after = Plan {
+            locked: vec![3508],
+            rejected: vec![],
+        };
+        let saved = ("Caitlyn/mayhem/crit/owned".into(), before.clone(), after.clone());
+        assert!(undo_matches(&saved, &saved.0, &after));
+        assert!(!undo_matches(&saved, "different inventory or build", &after));
+        assert!(!undo_matches(&saved, &saved.0, &before));
     }
 }

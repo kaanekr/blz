@@ -227,11 +227,16 @@ pub fn build_coach_request(
     }
     facts.push(String::new());
     facts.push("RAKİPLER:".into());
+    let missing_enemies = enemies.is_empty();
     facts.extend(enemies);
-    facts.push(format!(
-        "Tehditler (0-100 şiddet puanı, oyun içi yüzde değil): {}",
-        or_none(threats.summary_tags.join(", ").replace('%', ""), "belirgin tehdit yok")
-    ));
+    if missing_enemies {
+        facts.push("Rakip verisi yok.".into());
+    } else {
+        facts.push(format!(
+            "Tehditler (0-100 şiddet puanı, oyun içi yüzde değil): {}",
+            or_none(threats.summary_tags.join(", ").replace('%', ""), "belirgin tehdit yok")
+        ));
+    }
     facts.push(String::new());
     facts.push("KART SEÇENEKLERİ (birini seç):".into());
     if cards.is_empty() {
@@ -274,6 +279,12 @@ pub fn build_coach_request(
     } else {
         ""
     };
+    let play_rule = if missing_enemies {
+        r#"- Rakip verisi yok. Rakip, tehdit veya karşı dizilim uydurma. "oyna" için kendi yeteneklerimle bir uygulama planı, "dikkat" için kendi dizilimimdeki bir riski yaz."#
+    } else {
+        r#"- "oyna": bu dövüşün planı. Kaçmam gereken rakip yeteneğini adıyla söyle, o boşa gidince hangi yeteneğimle kime gireceğimi anlat. Yetenekler hakkında yalnız yazan metne ve Riot ipuçlarına dayan. En çok 3 kısa cümle.
+- "dikkat": bu rakiplere özgü tek en büyük hata; yetenek ya da eşya adıyla. 1 kısa cümle."#
+    };
     let prompt = format!(
         r#"Sen League of Legends {mode} koçusun. Oyuncu maçın ortasında; hızlı ve somut karar istiyor. Araç kullanma, dosya okuma, soru sorma.
 
@@ -284,8 +295,7 @@ KURALLAR
 - Motor gerekçelerindeki yüzdeler tehdit puanıdır; oyun içi oranmış gibi yazma.
 - Motor puanı kaba bir kural hesabıdır. Etki metinleri arasında motorun göremediği bir kombo ya da çelişki varsa farklı seç ve sebebini söyle; yoksa motora uy.
 - Gerekçeler bu maça özgü olsun: hangi rakibin neyine karşı ya da hangi eşyam/eklentimle birlikte. "Hasarını artırır" gibi genel laf yazma.
-- "oyna": bu dövüşün planı. Kaçmam gereken rakip yeteneğini adıyla söyle, o boşa gidince hangi yeteneğimle kime gireceğimi anlat. Yetenekler hakkında yalnız yazan metne ve Riot ipuçlarına dayan. "Kontrolden kaç" gibi genel laf yazma. En çok 3 kısa cümle.
-- "dikkat": bu rakiplere özgü tek en büyük hata; yetenek ya da eşya adıyla. 1 kısa cümle.
+{play_rule}
 - Türkçe yaz, emoji ve markdown kullanma, abartma. Her gerekçe en çok 20 kelime.
 
 VERİ

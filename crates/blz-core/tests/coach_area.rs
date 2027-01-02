@@ -139,6 +139,7 @@ fn golden_question_prompt_and_replay() {
                 question: "Ne almalıyım?".into(),
                 answer: "Bekle.".into(),
                 second: None,
+                context_key: None,
             }];
             let topics = coach_topics(s.game_mode, &c.deck);
             let q = want["question"]["q"].as_str().unwrap();
@@ -216,12 +217,61 @@ fn resolves_turkish_and_english_comparisons() {
 }
 
 #[test]
+fn shortcuts_use_current_offer_and_inventory_without_inventing_opponents() {
+    let mut s = start_simulation(GameMode::AramMayhem, "Jhin", &[]);
+    s.skipped_buys.insert(3508, 2);
+    let deck = catalog_for_mode(augment_catalog(), s.game_mode);
+    let topics = coach_topics(s.game_mode, &deck);
+    let threats = analyze_enemy_threats(&s, &[]);
+    let items = recommend_situational_items(&s, &[], &threats, None);
+    let history = [Turn {
+        question: "Evreka mı?".into(),
+        answer: "Duruma bağlı.".into(),
+        second: None,
+        context_key: None,
+    }];
+    let facts = |shortcut, offers: &[i64]| {
+        let prompt = question_prompt_with_options(
+            "",
+            &history,
+            &topics,
+            &s,
+            &[],
+            offers,
+            &deck,
+            &threats,
+            &BoundSlots::new(),
+            &AbilityBook::new(),
+            &[],
+            &items,
+            Some(shortcut),
+        );
+        assert!(prompt.contains("Rakip verisi yok"));
+        let row = prompt.lines().find_map(|line| line.strip_prefix("Güncel maç: ")).unwrap();
+        serde_json::from_str::<Value>(row).unwrap()
+    };
+    let ids = [1180, 1048, 1092, 3086];
+    for n in [3, 4] {
+        let data = facts(CoachShortcut::Augment, &ids[..n]);
+        let cards = data["eklentiler"].as_array().unwrap();
+        assert_eq!(cards.len(), n);
+        assert!(cards.iter().all(|c| c["sunuldu"] == true));
+    }
+    let data = facts(CoachShortcut::Item, &ids);
+    assert_eq!(data["eklentiler"], json!([]));
+    assert_eq!(data["öncekiAlımlardaErtelenen"][0][1], 2);
+    assert_eq!(data["güncelAlımSırası"][0], items[0].name_tr);
+    assert_eq!(data["eşyaGerekçeleri"][0][0], items[0].name_tr);
+}
+
+#[test]
 fn follow_up_uses_match_facts_without_riot_ids() {
     let (s, catalog, topics) = chat();
     let history = [Turn {
         question: "Çelikyürek ve Evreka olur mu?".into(),
         answer: "Duruma bağlı.".into(),
         second: None,
+        context_key: None,
     }];
     let prompt = question_prompt(
         "İkinci eşya olarak?",

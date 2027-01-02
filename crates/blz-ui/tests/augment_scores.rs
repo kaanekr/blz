@@ -80,6 +80,7 @@ fn renders_the_numeric_score_and_preserves_long_details() {
         view! {
             <AugmentAdvisor
                 card_count=Signal::stored(3_usize)
+                on_resize_offer=Callback::new(|_| {})
                 catalog=Signal::stored(vec![augment.clone()])
                 offered_ids=Signal::stored(vec![augment.id])
                 picked_augments=Signal::stored(Vec::new())
