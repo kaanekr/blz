@@ -1,6 +1,6 @@
 use super::build_styles::{style_rule, BuildStyle};
 use super::threats::{active_player, champion_of, player_items};
-use crate::data::augments::{augment_profile, card_item, shard_stats};
+use crate::data::augments::{card_item, shard_stats};
 use crate::data::champions::{lookup_champion, ChampRole, ChampionMeta, DamageClass, Deals};
 use crate::data::items::{Item, ItemKind, RawStats, StatKey, StatMap, STAT_KEYS};
 use crate::js::{clamp, desc};
@@ -448,7 +448,7 @@ pub fn build_profile(snapshot: &LiveGameSnapshot, picked: &[AugmentCatalogEntry]
 
     // --- 2) Alınmış eklentiler nitelik değerlerini değiştirir ---------------
     for entry in picked {
-        let profile = augment_profile(entry);
+        let profile = super::item_mechanics::item_profile(entry, snapshot.game_mode);
         for &want in &profile.wants {
             match want {
                 "on_hit" | "dot" | "stasis" | "spellblade" => {

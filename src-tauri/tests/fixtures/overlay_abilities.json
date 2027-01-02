@@ -1,0 +1,60 @@
+[
+  {
+    "championKey": "",
+    "abilities": []
+  },
+  {
+    "championKey": "zed",
+    "abilities": [
+      {
+        "slot": "Q",
+        "nameTr": "Keskin Shuriken",
+        "nameEn": "Razor Shuriken"
+      },
+      {
+        "slot": "W",
+        "nameTr": "Canlı Gölge",
+        "nameEn": "Living Shadow"
+      },
+      {
+        "slot": "E",
+        "nameTr": "Gölge Darbesi",
+        "nameEn": "Shadow Slash"
+      },
+      {
+        "slot": "R",
+        "nameTr": "Ölüm İşareti",
+        "nameEn": "Death Mark"
+      }
+    ]
+  },
+  {
+    "championKey": "syndra",
+    "abilities": [
+      {
+        "slot": "Q",
+        "nameTr": "Karanlık Küre",
+        "nameEn": "Dark Sphere"
+      },
+      {
+        "slot": "W",
+        "nameTr": "İrade Gücü",
+        "nameEn": "Force of Will"
+      },
+      {
+        "slot": "E",
+        "nameTr": "Zayıflara Acıma",
+        "nameEn": "Scatter the Weak"
+      },
+      {
+        "slot": "R",
+        "nameTr": "Güç Patlaması",
+        "nameEn": "Unleashed Power"
+      }
+    ]
+  },
+  {
+    "championKey": "",
+    "abilities": []
+  }
+]

@@ -1,6 +1,6 @@
 use crate::keyed_for::KeyedFor;
 use crate::storage;
-use blz_core::data::items::{find_item, Item, ItemKind};
+use blz_core::data::items::{can_recommend_item, find_item, Item, ItemKind};
 use blz_core::engine::build_profile::BuildProfile;
 use blz_core::engine::compare::{benchmark, Benchmark};
 use blz_core::engine::shop_rules::conflicts;
@@ -48,6 +48,7 @@ pub fn PlanBar(
     #[prop(into)] build_profile: Signal<BuildProfile>,
     change: Callback<Plan>,
     #[prop(into)] options: Signal<Vec<ItemRecommendation>>,
+    #[prop(optional, into)] on_undo: Signal<Option<Callback<()>>>,
 ) -> impl IntoView {
     // Ortak `PlanProps`'un çubukta kullanılmayan alanları.
     let _ = (build_profile, options);
@@ -62,7 +63,7 @@ pub fn PlanBar(
             }
             let key = favorite_key(s);
             let favorite = storage::get(&key).map(|saved| parse_favorite(&saved)).unwrap_or_default();
-            (plan.locked.len() + plan.rejected.len() + favorite.len() > 0).then_some(Bar { key, plan, favorite })
+            (plan.locked.len() + plan.rejected.len() + favorite.len() > 0 || on_undo.get().is_some()).then_some(Bar { key, plan, favorite })
         })
     });
 
@@ -110,39 +111,65 @@ pub fn PlanBar(
                     }>"Tercihi sil"</button>
                 }
             });
-            view! { <div class="my-2 flex flex-wrap gap-2 text-xs text-amber-200">{chips} {reset} {save} {stored}</div> }
+            view! { <div class="my-2 flex flex-wrap gap-2 text-xs text-amber-200">{move || on_undo.get().map(|undo| view! { <button type="button" on:click=move |_| undo.run(())>"Son değişikliği geri al"</button> })}{chips} {reset} {save} {stored}</div> }
         })
     }
 }
 
 /// Kilitle / kilidi kaldır (`replace`: eskisini reddedip yenisini kilitle). `base`: satırdaki eşya.
-fn pinned(plan: &Plan, base: i64, candidate: Item, replace: bool) -> Plan {
+fn pinned(plan: &Plan, base: i64, candidate: Item, replace: bool, preceding: &[i64]) -> Plan {
     let locked = plan.locked.contains(&base);
-    let rest: Vec<i64> = plan
-        .locked
-        .iter()
-        .copied()
-        .filter(|&x| {
-            let other = find_item(x);
-            x != base
-                && x != candidate.base_id
-                && !other.is_some_and(|o| conflicts(o, candidate))
-                && !(candidate.kind == ItemKind::Boots && other.is_some_and(|o| o.kind == ItemKind::Boots))
-        })
-        .collect();
-    let next_locked = if locked && !replace {
-        rest
+    let index = plan.locked.iter().position(|&id| id == base);
+    let mut rest: Vec<_> = plan.locked.iter().copied().filter(|&id| id != base).collect();
+    if replace || !locked {
+        rest.insert(index.unwrap_or(rest.len()), candidate.base_id);
+    }
+    let unique = |ids: Vec<i64>| {
+        let mut seen = std::collections::HashSet::new();
+        ids.into_iter().filter(|id| seen.insert(*id)).collect::<Vec<_>>()
+    };
+    let order = if replace {
+        unique(
+            preceding
+                .iter()
+                .filter_map(|&id| find_item(id).map(|i| i.base_id))
+                .chain(std::iter::once(candidate.base_id))
+                .chain(rest)
+                .collect(),
+        )
     } else {
-        std::iter::once(candidate.base_id).chain(rest).collect()
+        rest
     };
     let mut rejected = plan.rejected.clone();
     if replace {
         rejected.push(base);
     }
+    rejected.retain(|id| *id != candidate.base_id);
     Plan {
-        locked: next_locked,
-        rejected,
+        locked: order,
+        rejected: unique(rejected),
     }
+}
+
+fn alternative(candidate: Item, base: i64, snapshot: &LiveGameSnapshot, owned: &[Item], preceding: &[i64]) -> bool {
+    let clashes = |other: Item| {
+        other.base_id == candidate.base_id
+            || conflicts(other, candidate)
+            || (other.kind == ItemKind::Boots && candidate.kind == ItemKind::Boots)
+    };
+    candidate.base_id != base
+        && can_recommend_item(candidate.id, snapshot.game_mode)
+        && !preceding
+            .iter()
+            .filter_map(|&id| find_item(id))
+            .any(|other| other.base_id == candidate.base_id || conflicts(other, candidate))
+        && !owned.iter().copied().any(clashes)
+        && !snapshot.plan.as_ref().is_some_and(|p| {
+            p.locked
+                .iter()
+                .filter_map(|&id| find_item(id))
+                .any(|other| other.base_id != base && clashes(other))
+        })
 }
 
 fn skill_line(result: &Benchmark) -> String {
@@ -193,6 +220,7 @@ pub fn ItemPlan(
     change: Callback<Plan>,
     #[prop(into)] options: Signal<Vec<ItemRecommendation>>,
     id: i64,
+    #[prop(optional, into)] preceding: Signal<Vec<i64>>,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
     let compare = RwSignal::new(0_i64);
@@ -200,17 +228,20 @@ pub fn ItemPlan(
         let base = item.base_id;
         let plan = move || snapshot.with_untracked(|s| s.plan.clone().unwrap_or_default());
         let locked = Memo::new(move |_| snapshot.with(|s| s.plan.as_ref().is_some_and(|p| p.locked.contains(&base))));
-        let choices = Memo::new(move |_| options.with(|o| o.iter().filter(|o| o.item_id != id).cloned().collect::<Vec<_>>()));
+        let choices = Memo::new(move |_| snapshot.with(|s| build_profile.with(|b| preceding.with(|earlier| options.with(|o| o.iter().filter(|o| find_item(o.item_id).is_some_and(|candidate| alternative(candidate, base, s, &b.owned, earlier))).cloned().collect::<Vec<_>>())))));
+        let context = Memo::new(move |_| snapshot.with(|s| (s.active_champion.clone(), s.game_mode, s.build_style)));
+        Effect::new(move |_| { context.track(); open.set(false); compare.set(0); });
         let other = Memo::new(move |_| {
             let wanted = compare.get();
-            choices.with(|list| list.iter().find(|o| o.item_id == wanted).or_else(|| list.first()).cloned())
+            choices.with(|list| if wanted == 0 { list.first().cloned() } else { list.iter().find(|o| o.item_id == wanted).cloned() })
         });
         let other_id = Memo::new(move |_| other.with(|o| o.as_ref().map(|o| o.item_id)));
         let has_other = Memo::new(move |_| other_id.get().is_some());
         let shown = Memo::new(move |_| open.get() && has_other.get());
         let pin = move |target: i64, replace: bool| {
-            if let Some(candidate) = find_item(target) {
-                change.run(pinned(&plan(), base, candidate, replace));
+            if let Some(candidate) = find_item(target).filter(|_| !replace || choices.with_untracked(|list| list.iter().any(|o| o.item_id == target))) {
+                change.run(pinned(&plan(), base, candidate, replace, &preceding.get_untracked()));
+                open.set(false);
             }
         };
 
@@ -246,21 +277,21 @@ pub fn ItemPlan(
                     <button on:click=move |_| {
                         let mut next = plan();
                         next.locked.retain(|x| *x != base);
-                        next.rejected.push(base);
+                        if !next.rejected.contains(&base) { next.rejected.push(base); }
                         change.run(next);
                     }>"Bu maç önerme"</button>
                     {move || {
-                        has_other
-                            .get()
+                        (choices.with(|list| !list.is_empty()) || open.get())
                             .then(|| {
                                 view! {
                                     <button on:click=move |_| {
-                                        open.update(|o| *o = !*o)
+                                        open.update(|o| *o = !*o); compare.set(0);
                                     }>{move || if open.get() { "Kapat" } else { "Karşılaştır / değiştir" }}</button>
                                 }
                             })
                     }}
                 </div>
+                {move || (open.get() && !has_other.get()).then(|| view! { <p class="mt-2 text-zinc-400">"Seçilen alternatif artık geçerli değil. "<button on:click=move |_| compare.set(0)>"Alternatifleri yenile"</button></p> })}
                 {move || {
                     shown
                         .get()
@@ -300,6 +331,7 @@ pub fn ItemPlan(
                                             other.with(|o| o.as_ref().map(|o| o.reasons.iter().take(2).cloned().collect::<Vec<_>>().join(" · ")))
                                         }}
                                     </p>
+                                    {move || (!preceding.get().is_empty()).then(|| view! { <p class="mt-1 text-amber-200">"Bu sırayı korumak için önceki eşyalar da kilitlenir."</p> })}
                                     <button
                                         class="mt-2 text-teal-300"
                                         on:click=move |_| {
@@ -308,7 +340,7 @@ pub fn ItemPlan(
                                             }
                                         }
                                     >
-                                        "Bunu kilitle ve eskisini reddet"
+                                        {item.name_tr.clone()} " yerine " {move || other.with(|o| o.as_ref().map(|o| o.name_tr.clone()))} " seç"
                                     </button>
                                 </div>
                             }
@@ -335,10 +367,10 @@ mod tests {
     fn locking_toggles_and_replacing_rejects() {
         let (a, b) = (boots()[0], boots()[1]);
         let empty = Plan::default();
-        let locked = pinned(&empty, a.base_id, a, false);
+        let locked = pinned(&empty, a.base_id, a, false, &[]);
         assert_eq!(locked.locked, [a.base_id]);
-        assert_eq!(pinned(&locked, a.base_id, a, false).locked, Vec::<i64>::new());
-        let swapped = pinned(&locked, a.base_id, b, true);
+        assert_eq!(pinned(&locked, a.base_id, a, false, &[]).locked, Vec::<i64>::new());
+        let swapped = pinned(&locked, a.base_id, b, true, &[]);
         assert_eq!((swapped.locked, swapped.rejected), (vec![b.base_id], vec![a.base_id]));
     }
 
@@ -356,5 +388,37 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(favorite_key(&snapshot), r#"["blz.favorite","unknown","Jhin",null]"#);
+    }
+    #[test]
+    fn replacing_preserves_prefix_and_locked_order_and_clears_new_rejection() {
+        let a = find_item(3508).unwrap();
+        let b = find_item(6676).unwrap();
+        let plan = Plan {
+            locked: vec![a.base_id, 3031],
+            rejected: vec![b.base_id, b.base_id],
+        };
+        let next = pinned(&plan, a.base_id, b, true, &[3036]);
+        assert_eq!(next.locked, [3036, b.base_id, 3031]);
+        assert_eq!(next.rejected, [a.base_id]);
+    }
+    #[test]
+    fn alternatives_exclude_owned_prefix_and_other_locks() {
+        let candidate = find_item(3508).unwrap();
+        let s = LiveGameSnapshot {
+            game_mode: blz_core::types::GameMode::AramMayhem,
+            ..Default::default()
+        };
+        assert!(alternative(candidate, 6676, &s, &[], &[]));
+        assert!(!alternative(candidate, 6676, &s, &[candidate], &[]));
+        assert!(!alternative(candidate, 6676, &s, &[], &[candidate.id]));
+        let locked = LiveGameSnapshot {
+            plan: Some(Plan {
+                locked: vec![candidate.base_id],
+                rejected: vec![],
+            }),
+            ..s
+        };
+        assert!(!alternative(candidate, 6676, &locked, &[], &[]));
+        assert!(!alternative(boots()[0], 6676, &locked, &[boots()[1]], &[]));
     }
 }

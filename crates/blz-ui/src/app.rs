@@ -30,10 +30,12 @@ use blz_core::engine::bound_slots::{reconcile_bound_slots, set_manual_bound_slot
 use blz_core::engine::build_profile::{build_profile, BuildProfile};
 use blz_core::engine::build_styles::{style_options, BuildStyle};
 use blz_core::engine::coach::{build_coach_request, load_abilities, parse_coach_reply, CoachAdvice, CoachPick};
-use blz_core::engine::coach_chat::{coach_topics, parse_question_reply, question_prompt, Topic, Turn};
+use blz_core::engine::coach_chat::{
+    coach_topics, complete_offer, current_coach_history, parse_question_reply, question_prompt_with_options, CoachShortcut, Topic, Turn,
+};
 use blz_core::engine::items::{alternative_items, optional_buys, rate_item, recommend_situational_items, uses_opgg, OptionalBuys};
 use blz_core::engine::live_v5::{recommend_live_v5, BoundSlots};
-use blz_core::engine::replay::{freeze_decision, Session};
+use blz_core::engine::replay::{freeze_decision, purchases_before, with_recommendation, PurchaseMemory, Session};
 use blz_core::engine::review::{card_choice, item_choice, match_frame, Frame, ReviewLog};
 use blz_core::engine::scan_session::scan_session;
 use blz_core::engine::simulation::{advance, buy_item, deal_cards, remove_item, start_simulation, why_not_buy, Decision};
@@ -231,7 +233,7 @@ impl State {
         let chat_epoch = RwSignal::new(0_u32);
 
         let lcu_mode = Memo::new(move |_| lcu.with(|l| l.as_ref().map(|l| l.game_mode)));
-        let active_snapshot = Memo::new(move |_| {
+        let raw_snapshot = Memo::new(move |_| {
             let decorate = |mut s: LiveGameSnapshot| {
                 s.build_style = Some(build_style.get());
                 s.learned = None;
@@ -250,6 +252,18 @@ impl State {
             }
             decorate(live)
         });
+        // Commit the previous recommendation only after scoring this snapshot.
+        // Reading it untracked avoids feeding today's ranking back into itself.
+        let previous = StoredValue::new(None::<PurchaseMemory>);
+        let purchases = Memo::new(move |_| {
+            let epoch = json!([chat_epoch.get(), use_simulation.get(), current_scenario.get()]).to_string();
+            raw_snapshot.with(|s| previous.with_value(|last| purchases_before(s, last.as_ref(), &epoch)))
+        });
+        let active_snapshot = Memo::new(move |_| {
+            let mut s = raw_snapshot.get();
+            s.skipped_buys = purchases.with(|p| p.skipped.clone());
+            s
+        });
         let game_mode = Memo::new(move |_| active_snapshot.with(|s| s.game_mode));
         let active_champion = Memo::new(move |_| active_snapshot.with(|s| s.active_champion.clone()));
 
@@ -267,6 +281,14 @@ impl State {
             active_snapshot
                 .with(|s| picked_augments.with(|p| threats.with(|t| opgg.with(|o| recommend_situational_items(s, p, t, o.as_ref())))))
         });
+        if view != View::Cards {
+            Effect::new(move |_| {
+                if raw_snapshot.with(|s| s.game_mode == GameMode::AramMayhem && s.players.iter().any(|p| p.is_active_player)) {
+                    let next = item_recs.with(|items| items.first().map(|item| item.item_id));
+                    previous.set_value(Some(with_recommendation(purchases.get(), next)));
+                }
+            });
+        }
         let situational = Memo::new(move |_| {
             active_snapshot.with(|s| picked_augments.with(|p| threats.with(|t| item_recs.with(|i| optional_buys(s, p, t, i)))))
         });
@@ -277,7 +299,14 @@ impl State {
             active_snapshot
                 .with(|s| picked_augments.with(|p| threats.with(|t| opgg.with(|o| alternative_items(s, p, t, &[], o.as_ref(), 200)))))
         });
-        let card_count = Memo::new(move |_| active_champion.with(|c| card_count_for(c, game_mode.get())));
+        let card_count = Memo::new(move |_| {
+            let offered = offered_ids.with(Vec::len);
+            if matches!(offered, 3 | 4) {
+                offered
+            } else {
+                active_champion.with(|c| card_count_for(c, game_mode.get()))
+            }
+        });
         let bound_by_augment = Memo::new(move |_| {
             bound_slots.with(|slots| {
                 slots
@@ -309,6 +338,8 @@ impl State {
                         b.champ.id,
                         b.owned.iter().map(|i| i.id).collect::<Vec<_>>(),
                         offered_ids.get(),
+                        bound_by_augment.get(),
+                        active_snapshot.with(|s| json!([s.plan, s.skipped_buys])),
                         picked_ids.get(),
                         focus_ids.get(),
                         build_style.get(),
@@ -627,8 +658,8 @@ impl State {
         let coach_match_seen = StoredValue::new(String::new());
         hooks::use_effect(
             move || (self.coach_match.get(), champion.get(), enemy_count.get()),
-            move |(coach_match, champion, enemies)| {
-                if champion.is_empty() || enemies == 0 || coach_match_seen.with_value(|seen| *seen == coach_match) {
+            move |(coach_match, champion, _enemies)| {
+                if champion.is_empty() || coach_match_seen.with_value(|seen| *seen == coach_match) {
                     return;
                 }
                 coach_match_seen.set_value(coach_match);
@@ -700,7 +731,11 @@ impl State {
             poll();
         }
         if !cards.is_empty() {
-            self.offered_ids.set(cards.iter().map(|c| c.matched_id.unwrap_or(0)).collect());
+            let mut ids: Vec<i64> = cards.iter().map(|c| c.matched_id.unwrap_or(0)).collect();
+            if ids.len() < 3 {
+                ids.resize(self.card_count.get_untracked(), 0);
+            }
+            self.offered_ids.set(ids);
             set_if_changed(self.cards_open, true);
             let next = self.bound_slots.with_untracked(|prev| reconcile_bound_slots(prev, &cards, true));
             self.bound_slots.set(next);
@@ -1113,11 +1148,33 @@ impl State {
 
     /// Boş soru "durum değerlendirmesi" ister. Bütün girdiler sorulduğu andaki haliyle kullanılır.
     fn ask_llm(self, question: String) {
+        self.ask_llm_with_shortcut(question, None);
+    }
+
+    fn ask_llm_with_shortcut(self, question: String, shortcut: Option<CoachShortcut>) {
         let question = question.trim().to_string();
         let settings = self.llm_settings.get_untracked();
-        if self.llm_loading.get_untracked() || self.enemies.with_untracked(Vec::is_empty) || !settings.enabled {
+        if self.llm_loading.get_untracked() || self.active_snapshot.with_untracked(|s| s.active_champion.is_empty()) || !settings.enabled {
             return;
         }
+        if shortcut == Some(CoachShortcut::Augment)
+            && (!complete_offer(
+                &self.offered_ids.get_untracked(),
+                &self.mode_catalog.get_untracked(),
+                &self.picked_ids.get_untracked(),
+            ) || self.augment_recs.with_untracked(Vec::len) != self.offered_ids.with_untracked(Vec::len))
+        {
+            self.coach_error
+                .set("Kartlar eksik veya yinelenmiş. Tekrar tara ya da kartları elle düzelt.".into());
+            return;
+        }
+        let context_key = self.coach_key.get_untracked();
+        let question = match shortcut {
+            Some(CoachShortcut::Augment) => "Sunulan kartları karşılaştır.",
+            Some(CoachShortcut::Item) => "Eşyalarımı değerlendir ve sıradaki alımları öner.",
+            None => &question,
+        }
+        .to_string();
         let ticket = self.coach_ticket.get_value() + 1;
         self.coach_ticket.set_value(ticket);
         self.pending_question.set(question.clone());
@@ -1153,9 +1210,9 @@ impl State {
             );
             (request.prompt.clone(), Some(request))
         } else {
-            let prompt = question_prompt(
+            let prompt = question_prompt_with_options(
                 &question,
-                &self.conversation.get_untracked(),
+                &current_coach_history(&self.conversation.get_untracked(), &context_key),
                 &self.topics.get_untracked(),
                 &snapshot,
                 &picked,
@@ -1165,6 +1222,8 @@ impl State {
                 &self.bound_by_augment.get_untracked(),
                 load_abilities(),
                 &focus,
+                &items,
+                shortcut,
             );
             (prompt, None)
         };
@@ -1219,6 +1278,7 @@ impl State {
                                     question,
                                     answer,
                                     second: Some(frame.second),
+                                    context_key: Some(context_key.clone()),
                                 });
                             });
                             self.pending_question.set(String::new());
@@ -1280,7 +1340,7 @@ impl State {
             "choices": choices,
             "second": frame.second,
             "createdAt": String::from(js_sys::Date::new_0().to_iso_string()),
-            "version": "6.14.1",
+            "version": "6.14.6",
             "catalog": game_data_version(),
             "plan": self.plan.get_untracked(),
         });
@@ -1661,7 +1721,14 @@ fn left_column(state: State) -> impl IntoView {
                                 />
     </KeyedFor>
                 <AugmentAdvisor
-                    card_count=Signal::derive(move || state.card_count.get().max(state.offered_ids.with(Vec::len)))
+                    card_count=state.card_count
+                    on_resize_offer=Callback::new(move |count| {
+                        if !matches!(count, 3 | 4) { return; }
+                        state.update_selection(|s| {
+                            s.offered_ids.resize(count, 0);
+                            s.bound_slots.retain(|index, _| *index >= 0 && *index < count as i64);
+                        });
+                    })
                     bound_slots=state.bound_slots
                     on_select_bound_slot=Callback::new(move |(index, id, slot)| state.select_bound_slot(index, id, slot))
                     catalog=state.mode_catalog
@@ -1773,7 +1840,11 @@ fn coach_panel(state: State) -> impl IntoView {
                     .with(|s| if s.provider == "agy" { format!("AGY: {}", s.model) } else { s.provider.clone() })
             })
             enabled=Signal::derive(move || state.llm_settings.with(|s| s.enabled))
-            has_match=Signal::derive(move || state.enemies.with(|e| !e.is_empty()))
+            has_match=Signal::derive(move || state.active_snapshot.with(|s| !s.active_champion.is_empty()))
+            missing_enemies=Signal::derive(move || state.enemies.with(Vec::is_empty))
+            can_compare=Signal::derive(move || complete_offer(&state.offered_ids.get(), &state.mode_catalog.get(), &state.picked_ids.get()))
+            current_context_key=state.coach_key
+            on_shortcut=Callback::new(move |shortcut| state.ask_llm_with_shortcut(String::new(), Some(shortcut)))
             loading=state.llm_loading
             advice=state.coach_advice
             error=error

@@ -1,10 +1,9 @@
 use crate::hooks;
 use crate::icons::Bot;
 use crate::keyed_for::KeyedFor;
-use crate::storage;
-use crate::usage::{cap, cap_key, usage};
+use crate::usage::usage;
 use blz_core::engine::coach::CoachAdvice;
-use blz_core::engine::coach_chat::{Topic, TopicKind, Turn};
+use blz_core::engine::coach_chat::{CoachShortcut, Topic, TopicKind, Turn};
 use blz_core::js::num;
 use leptos::html;
 use leptos::prelude::*;
@@ -126,7 +125,11 @@ pub fn CoachPanel(
     #[prop(into)] topics: Signal<Vec<Topic>>,
     #[prop(into)] history: Signal<Vec<Turn>>,
     #[prop(into)] pending: Signal<String>,
+    #[prop(into)] can_compare: Signal<bool>,
+    #[prop(into)] current_context_key: Signal<String>,
+    #[prop(into)] missing_enemies: Signal<bool>,
     on_ask: Callback<String>,
+    on_shortcut: Callback<CoachShortcut>,
     on_clear: Callback<()>,
     on_open_settings: Callback<()>,
 ) -> impl IntoView {
@@ -139,7 +142,7 @@ pub fn CoachPanel(
     let counter = Memo::new(move |_| {
         rerender.track();
         loading.track();
-        provider.with(|p| (usage(p), cap(p)))
+        provider.with(|p| usage(p))
     });
 
     let input = NodeRef::<html::Textarea>::new();
@@ -209,8 +212,14 @@ pub fn CoachPanel(
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 text-xs font-semibold tracking-wider text-zinc-300">
                     <Bot class="h-4 w-4 text-amber-400" />
-                    <span>"AI KOÇ (" {move || source.get()} ")"</span>
+                    <span>"KOÇA SOR (" {move || source.get()} ")"</span>
                 </div>
+                <button type="button" disabled=move || loading.get() || !can_ask.get() || !can_compare.get()
+                    on:click=move |_| on_shortcut.run(CoachShortcut::Augment)
+                    class="rounded-lg border border-amber-400/40 px-3 py-1 text-xs text-amber-200 disabled:opacity-50">"Augment"</button>
+                <button type="button" disabled=move || loading.get() || !can_ask.get()
+                    on:click=move |_| on_shortcut.run(CoachShortcut::Item)
+                    class="rounded-lg border border-amber-400/40 px-3 py-1 text-xs text-amber-200 disabled:opacity-50">"Eşya"</button>
                 <button
                     type="button"
                     on:click=move |_| {
@@ -225,48 +234,23 @@ pub fn CoachPanel(
                 </button>
             </div>
 
+            {move || (enabled.get() && has_match.get() && !can_compare.get()).then(|| view! { <p class="mt-2 text-xs text-zinc-400">"Augment için 3 veya 4 farklı kartın tamamını okut veya seç."</p> })}
+            {move || missing_enemies.get().then(|| view! { <p class="mt-2 text-xs text-amber-300">"Rakip verisi yok. Koç şampiyonuna, eşyalarına ve eklentilerine göre yanıt verecek."</p> })}
             <details class="mt-2 text-xs text-zinc-400">
                 <summary class="cursor-pointer">
                     "Bugün · " {move || provider.get()} " · "
-                    {move || counter.with(|c| format!("{} / {} istek", num(c.0.requests), num(c.1)))}
+                    {move || counter.with(|c| format!("{} istek", num(c.requests)))}
                 </summary>
-                <label>
-                    "Günlük sınır (0 kapatır) "
-                    // Sağlayıcı değişince kutu yeniden kurulur (`key={provider}`).
-                    <KeyedFor
-                        each=move || [provider.get()]
-                        key=|name| name.clone()
-                        children=move |name| {
-                            view! {
-                                <input
-                                    type="number"
-                                    min="0"
-                                    max="10000"
-                                    value=num(cap(&name))
-                                    class="w-20 rounded bg-zinc-800 p-1"
-                                    on:input=move |e| {
-                                        let field = event_target::<web_sys::HtmlInputElement>(&e);
-                                        let value = field.value();
-                                        if !value.is_empty() && field.check_validity() {
-                                            storage::set(&cap_key(&name), &value);
-                                            rerender.update(|n| *n += 1);
-                                        }
-                                    }
-                                />
-                            }
-                        }
-                    />
-                </label>
                 <p>
                     {move || {
                         counter
                             .with(|c| {
                                 format!(
                                     "Sağlayıcının bildirdiği token · {} toplam · {} giriş · {} çıkış · {} düşünme",
-                                    num(c.0.total),
-                                    num(c.0.input),
-                                    num(c.0.output),
-                                    num(c.0.thinking),
+                                    num(c.total),
+                                    num(c.input),
+                                    num(c.output),
+                                    num(c.thinking),
                                 )
                             })
                     }}
@@ -274,12 +258,12 @@ pub fn CoachPanel(
                 {move || {
                     counter
                         .with(|c| {
-                            (c.0.unknown != 0.0 && !c.0.unknown.is_nan())
+                            (c.unknown != 0.0 && !c.unknown.is_nan())
                                 .then(|| {
                                     let text = format!(
                                         "{} istekte kullanım bilinmiyor. Yaklaşık giriş {} token (4 karakter/token tahmini).",
-                                        num(c.0.unknown),
-                                        num(c.0.estimated_input),
+                                        num(c.unknown),
+                                        num(c.estimated_input),
                                     );
                                     view! { <p>{text}</p> }
                                 })
@@ -305,6 +289,7 @@ pub fn CoachPanel(
                                         .map(|turn| {
                                             view! {
                                                 <div>
+                                                    {turn.context_key.as_ref().is_some_and(|k| *k != current_context_key.get()).then(|| view! { <p class="text-xs text-amber-300">"Geçmiş durum · eşya veya seçenekler değişti"</p> })}
                                                     <p class="ml-6 rounded-lg bg-sky-950/70 px-3 py-2 text-sky-100">{turn.question}</p>
                                                     <p class="mt-1.5 whitespace-pre-line text-zinc-200">{turn.answer}</p>
                                                 </div>

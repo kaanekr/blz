@@ -7,6 +7,7 @@ pub mod coach;
 pub mod coach_chat;
 pub mod combat_fit;
 pub mod compare;
+pub mod item_mechanics;
 pub mod items;
 pub mod learning;
 pub mod live_v5;

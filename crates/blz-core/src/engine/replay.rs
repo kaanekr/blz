@@ -3,11 +3,12 @@ use super::live_v5::{recommend_live_v5, BoundSlots};
 use super::review::{card_choice, item_choice, Choice};
 use super::threats::{active_player, analyze_enemy_threats, champion_of, player_items};
 use crate::data::augments::{augment_catalog, catalog_for_mode};
-use crate::data::items::game_data_version;
+use crate::data::items::{find_item, game_data_version, shop_pool};
 use crate::data::opgg::OpggData;
 use crate::js::num;
 use crate::types::*;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Kayıtlı bir karar anı; IndexedDB "blz-replay" deposundaki biçimle aynıdır.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -78,7 +79,7 @@ pub fn freeze_decision(
             .map(|(i, _)| i.to_string())
             .collect(),
         stats: stats.is_some(),
-        version: "6.14.1".into(),
+        version: "6.14.6".into(),
         patch: game_data_version().into(),
         items: items.iter().map(item_choice).collect(),
         cards: cards.iter().map(card_choice).collect(),
@@ -233,4 +234,179 @@ pub fn shadow_samples(ticks: &[Tick]) -> Vec<ShadowSample> {
         });
     }
     rows
+}
+
+/// Completed purchases already observed in this game and build context.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PurchaseMemory {
+    pub key: String,
+    pub time: f64,
+    pub seen: BTreeSet<i64>,
+    pub skipped: BTreeMap<i64, u32>,
+    pub next: Option<i64>,
+}
+
+pub fn purchases_before(s: &LiveGameSnapshot, previous: Option<&PurchaseMemory>, epoch: &str) -> PurchaseMemory {
+    let key = serde_json::json!([epoch, s.active_champion, s.game_mode, s.build_style]).to_string();
+    let prior = previous.filter(|p| p.key == key && s.game_time >= p.time - 30.0);
+    let owned: BTreeSet<i64> = player_items(active_player(s))
+        .iter()
+        .filter(|i| is_finished(i))
+        .map(|i| i.base_id)
+        .collect();
+    let mut result = PurchaseMemory {
+        key,
+        time: s.game_time,
+        seen: prior.map(|p| p.seen.clone()).unwrap_or_default(),
+        skipped: prior.map(|p| p.skipped.clone()).unwrap_or_default(),
+        next: None,
+    };
+    if let Some(next) = prior.and_then(|p| p.next) {
+        let added: Vec<_> = owned.difference(&result.seen).copied().collect();
+        let locked_purchase = s.plan.as_ref().is_some_and(|p| p.locked.iter().any(|id| added.contains(id)));
+        if !owned.contains(&next) && !added.is_empty() && !locked_purchase {
+            let count = result.skipped.entry(next).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    for id in owned {
+        result.seen.insert(id);
+        result.skipped.remove(&id);
+    }
+    result
+}
+
+pub fn with_recommendation(mut memory: PurchaseMemory, id: Option<i64>) -> PurchaseMemory {
+    memory.next = id.and_then(find_item).filter(|i| is_finished(i)).map(|i| i.base_id);
+    memory
+}
+
+fn legacy_purchase_recording(version: &str) -> bool {
+    let parts = version.split('.').map(str::parse::<u32>).collect::<Result<Vec<_>, _>>();
+    parts.map_or(true, |parts| parts.as_slice() < [6, 14, 6].as_slice())
+}
+
+/// Restore old Mayhem recordings using only information available at each tick.
+pub fn restore_purchases(ticks: &[Tick]) -> Vec<Tick> {
+    let mut memory = None;
+    ticks
+        .iter()
+        .map(|tick| {
+            if tick.snapshot.game_mode != GameMode::AramMayhem {
+                return tick.clone();
+            }
+            let before = purchases_before(&tick.snapshot, memory.as_ref(), "");
+            let top = tick
+                .items
+                .first()
+                .and_then(|choice| shop_pool(tick.snapshot.game_mode).iter().find(|item| item.name_tr == choice.name))
+                .map(|item| item.id);
+            memory = Some(with_recommendation(before.clone(), top));
+            let mut restored = tick.clone();
+            // 6.14.6 and later record the map, including an intentionally empty map.
+            if legacy_purchase_recording(&tick.version) && tick.snapshot.skipped_buys.is_empty() {
+                restored.snapshot.skipped_buys = before.skipped;
+            }
+            restored
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod purchase_tests {
+    use super::*;
+    fn snapshot(ids: &[i64]) -> LiveGameSnapshot {
+        LiveGameSnapshot {
+            active_champion: "Caitlyn".into(),
+            players: vec![LivePlayer {
+                is_active_player: true,
+                items: ids
+                    .iter()
+                    .map(|&item_id| LiveItem {
+                        item_id,
+                        count: 1,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn counts_alternatives_once_and_resets_context() {
+        let first = with_recommendation(purchases_before(&snapshot(&[]), None, ""), Some(3508));
+        assert!(purchases_before(&snapshot(&[1036]), Some(&first), "").skipped.is_empty());
+        let once = with_recommendation(purchases_before(&snapshot(&[6676]), Some(&first), ""), Some(3508));
+        assert_eq!(once.skipped.get(&3508), Some(&1));
+        assert_eq!(purchases_before(&snapshot(&[6676]), Some(&once), "").skipped, once.skipped);
+        let twice = purchases_before(&snapshot(&[6676, 3031]), Some(&once), "");
+        assert_eq!(twice.skipped.get(&3508), Some(&2));
+        assert!(purchases_before(&snapshot(&[3508]), Some(&twice), "").skipped.is_empty());
+        assert!(purchases_before(&snapshot(&[]), Some(&twice), "new").skipped.is_empty());
+    }
+    #[test]
+    fn explicit_locks_do_not_count_as_skips() {
+        let previous = with_recommendation(purchases_before(&snapshot(&[]), None, ""), Some(3508));
+        let mut s = snapshot(&[6676]);
+        s.plan = Some(ItemPlan {
+            locked: vec![6676],
+            rejected: vec![],
+        });
+        assert!(purchases_before(&s, Some(&previous), "").skipped.is_empty());
+    }
+    #[test]
+    fn old_snapshots_default_to_empty_memory() {
+        let mut value = serde_json::to_value(snapshot(&[])).unwrap();
+        value.as_object_mut().unwrap().remove("skippedBuys");
+        assert!(serde_json::from_value::<LiveGameSnapshot>(value).unwrap().skipped_buys.is_empty());
+    }
+    fn tick(ids: &[i64], recommendation: i64) -> Tick {
+        let mut s = snapshot(ids);
+        s.game_mode = GameMode::AramMayhem;
+        Tick {
+            snapshot: s,
+            picked: vec![],
+            offers: vec![],
+            slots: BoundSlots::default(),
+            focus: vec![],
+            stats: false,
+            version: "6.14.1".into(),
+            patch: game_data_version().into(),
+            items: vec![Choice {
+                name: find_item(recommendation).unwrap().name_tr.clone(),
+                score: 0.0,
+                reasons: vec![],
+                cost: None,
+            }],
+            cards: vec![],
+        }
+    }
+    #[test]
+    fn restoration_uses_only_past_recommendations_and_keeps_recorded_memory() {
+        let first = tick(&[], 3508);
+        let second = tick(&[6676], 3508);
+        let mut third = tick(&[6676, 3031], 3508);
+        third.snapshot.skipped_buys.insert(3508, 7);
+        let restored = restore_purchases(&[first.clone(), second.clone(), third]);
+        assert!(restored[0].snapshot.skipped_buys.is_empty());
+        assert_eq!(restored[1].snapshot.skipped_buys.get(&3508), Some(&1));
+        assert_eq!(restored[2].snapshot.skipped_buys.get(&3508), Some(&7));
+        assert_eq!(restore_purchases(&[first, second])[1], restored[1]);
+        let mut modern = tick(&[6676], 3508);
+        modern.version = "6.14.7".into();
+        assert!(restore_purchases(&[tick(&[], 3508), modern])[1].snapshot.skipped_buys.is_empty());
+    }
+    #[test]
+    fn sales_rebuys_and_clock_restarts_are_not_new_choices() {
+        let first = with_recommendation(purchases_before(&snapshot(&[]), None, ""), Some(3508));
+        let purchased = with_recommendation(purchases_before(&snapshot(&[6676]), Some(&first), ""), Some(3508));
+        let sold = with_recommendation(purchases_before(&snapshot(&[]), Some(&purchased), ""), Some(3508));
+        assert_eq!(purchases_before(&snapshot(&[6676]), Some(&sold), "").skipped.get(&3508), Some(&1));
+        let old = PurchaseMemory { time: 100.0, ..purchased };
+        assert!(purchases_before(&snapshot(&[]), Some(&old), "").skipped.is_empty());
+        let mut changed = snapshot(&[]);
+        changed.active_champion = "Jinx".into();
+        assert!(purchases_before(&changed, Some(&old), "").seen.is_empty());
+    }
 }

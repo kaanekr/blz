@@ -12,19 +12,6 @@ fn key(provider: &str) -> String {
     format!("blz.calls.{provider}")
 }
 
-pub fn cap_key(provider: &str) -> String {
-    format!("blz.limit.{provider}")
-}
-
-/// Sağlayıcının günlük soru sınırı (varsayılan 30).
-pub fn cap(provider: &str) -> f64 {
-    match storage::get(&cap_key(provider)) {
-        // `Number(..)` kuralları: "" -> 0, sayı değilse NaN.
-        Some(text) => wasm_bindgen::JsValue::from_str(&text).unchecked_into_f64(),
-        None => 30.0,
-    }
-}
-
 /// Bugünün sayacı; kayıt başka güne aitse sıfırdan başlar.
 fn for_day(saved: Option<Usage>, day: String) -> Usage {
     match saved {
@@ -52,9 +39,6 @@ pub async fn metered(
     send: impl Future<Output = Result<LlmAdviceResponse, String>>,
 ) -> Result<LlmAdviceResponse, String> {
     let mut v = usage(provider);
-    if v.requests >= cap(provider) {
-        return Err("Bu sağlayıcının günlük soru sınırı doldu.".into());
-    }
     let estimate = (prompt.encode_utf16().count() as f64 / 4.0).ceil();
     v.requests += 1.0;
     v.unknown += 1.0;

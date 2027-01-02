@@ -1,7 +1,7 @@
 use crate::archive::{archive, forget, load_ticks};
 use crate::keyed_for::KeyedFor;
 use blz_core::data::items::game_data_version;
-use blz_core::engine::replay::{replay, shadow_samples, Replayed, Session, ShadowSample, Tick};
+use blz_core::engine::replay::{replay, restore_purchases, shadow_samples, Replayed, Session, ShadowSample, Tick};
 use blz_core::engine::review::{inventory_changes, match_frame, Change, Choice, Frame};
 use blz_core::js::{num, to_fixed};
 use leptos::prelude::*;
@@ -166,17 +166,40 @@ struct Moment {
     frame: Frame,
 }
 
+fn observed_purchases(ticks: &[Tick]) -> Vec<(usize, f64, Vec<String>)> {
+    let mut seen = HashSet::new();
+    ticks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tick)| {
+            let me = tick.snapshot.players.iter().find(|p| p.is_active_player)?;
+            let names = me
+                .items
+                .iter()
+                .filter_map(|entry| blz_core::data::items::find_item(entry.item_id))
+                .filter(|item| blz_core::engine::items::is_finished(item) && seen.insert(item.base_id))
+                .map(|item| item.name_tr.clone())
+                .collect::<Vec<_>>();
+            (!names.is_empty()).then_some((i, tick.snapshot.game_time, names))
+        })
+        .collect()
+}
+
 #[component]
 fn Playback(selected: RwSignal<Selected>) -> impl IntoView {
     let index = RwSignal::new(0_usize);
+    let restored =
+        Memo::new(move |_| selected.with(|selected| selected.as_ref().map(|(_, ticks)| restore_purchases(ticks)).unwrap_or_default()));
     let moment = Memo::new(move |_| {
         selected.with(|selected| {
-            let (session, ticks) = selected.as_ref()?;
-            let tick = ticks.get(index.get()).or_else(|| ticks.first())?;
-            Some(Moment {
-                tick: tick.clone(),
-                next: replay(tick, session.stats.as_ref()),
-                frame: match_frame(&tick.snapshot, &tick.picked),
+            let (session, _) = selected.as_ref()?;
+            restored.with(|ticks| {
+                let tick = ticks.get(index.get()).or_else(|| ticks.first())?;
+                Some(Moment {
+                    tick: tick.clone(),
+                    next: replay(tick, session.stats.as_ref()),
+                    frame: match_frame(&tick.snapshot, &tick.picked),
+                })
             })
         })
     });
@@ -192,6 +215,8 @@ fn Playback(selected: RwSignal<Selected>) -> impl IntoView {
             events
         })
     });
+    let purchases =
+        Memo::new(move |_| selected.with(|selected| selected.as_ref().map(|(_, ticks)| observed_purchases(ticks)).unwrap_or_default()));
     let max = move || selected.with(|s| s.as_ref().map_or(0, |(_, ticks)| ticks.len().saturating_sub(1)));
     let read = move |f: fn(&Moment) -> String| move || moment.with(|m| m.as_ref().map(f));
 
@@ -208,6 +233,17 @@ fn Playback(selected: RwSignal<Selected>) -> impl IntoView {
                     )
                 })}
             </b>
+            {move || (!purchases.get().is_empty()).then(|| view! {
+                <div class="rounded bg-zinc-950 p-2">
+                    <p>"Envanterde ilk görülen ana eşyalar"</p>
+                    <p class="text-zinc-400">"Eşyaya tıklayınca bir önceki kayıt açılır. Zamanlar ilk gözlemdir."</p>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        {purchases.get().into_iter().map(|(i, at, names)| view! {
+                            <button type="button" class="rounded border border-teal-800 px-2 py-1 text-teal-300" on:click=move |_| index.set(i.saturating_sub(1))>{format!("{} · {}{}", time(at), names.join(" + "), if i == 0 { " (başlangıçta elde)" } else { "" })}</button>
+                        }).collect_view()}
+                    </div>
+                </div>
+            })}
             <input
                 type="range"
                 aria-label="Maç anı"
@@ -431,5 +467,45 @@ pub fn ReplayPanel(#[prop(into)] error: Signal<String>, #[prop(into)] playing: S
                 }}
             </details>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blz_core::engine::live_v5::BoundSlots;
+    use blz_core::engine::replay::freeze_decision;
+    use blz_core::types::{LiveGameSnapshot, LiveItem, LivePlayer};
+    #[test]
+    fn purchase_navigation_uses_first_observations_and_ignores_components_and_rebuys() {
+        let tick = |time, ids: &[i64]| {
+            let snapshot = LiveGameSnapshot {
+                game_time: time,
+                players: vec![LivePlayer {
+                    is_active_player: true,
+                    items: ids
+                        .iter()
+                        .map(|&item_id| LiveItem {
+                            item_id,
+                            count: 1,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            freeze_decision(&snapshot, &[], &[], &BoundSlots::default(), &[], &[], &[], None)
+        };
+        let rows = observed_purchases(&[
+            tick(10.0, &[3508]),
+            tick(20.0, &[3508, 1036]),
+            tick(30.0, &[]),
+            tick(40.0, &[3508, 6676]),
+        ]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].0, rows[0].1), (0, 10.0));
+        assert_eq!((rows[1].0, rows[1].1), (3, 40.0));
+        assert_eq!(rows[1].2.len(), 1);
     }
 }
